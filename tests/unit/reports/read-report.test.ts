@@ -16,13 +16,13 @@ const report = createStaticReport({
   toolVersion: '1.2.3',
 });
 
-/** Twenty-two parameters, two more than the default limits allow, with four configurations. */
+/** Sixty-six parameters, two more than the default limits allow, with four configurations. */
 const wide = {
   schemaVersion: 1,
   id: 'wide',
   strength: 2,
   parameters: Object.fromEntries(
-    Array.from({ length: 22 }, (_, i) => [`p${String(i)}`, i < 2 ? [0, 1] : [0]]),
+    Array.from({ length: 66 }, (_, i) => [`p${String(i)}`, i < 2 ? [0, 1] : [0]]),
   ),
 };
 
@@ -305,19 +305,20 @@ describe('readReport', () => {
     expect(read.limits).toEqual({ ...DEFAULT_LIMITS, ...limits });
   });
 
-  test('reads a report made without a time or work limit, and one made with them without', () => {
-    const limits = { analysisTimeMs: null, suggestionWork: null };
-    const unlimited = createStaticReport({
+  test('reads a report made with a time and a work limit without them, and one without with', () => {
+    const limits = { analysisTimeMs: 600_000, suggestionWork: 1_000 };
+    const limited = createStaticReport({
       model: golden,
       matrix: { schemaVersion: 1, modelId: 'golden', cases: goldenRows('000', '111') },
       limits,
       toolVersion: '1.2.3',
     });
-    const read = readReport(JSON.parse(formatReport(unlimited)));
-    expect(read).toEqual(unlimited);
+    const read = readReport(JSON.parse(formatReport(limited)));
+    expect(read).toEqual(limited);
     expect(read.limits).toEqual({ ...DEFAULT_LIMITS, ...limits });
     // The limits returned are the ones the report records, not the reader's.
     expect(readReport(stored(), { limits })).toEqual(report);
+    expect(report.limits).toMatchObject({ analysisTimeMs: null, suggestionWork: null });
   });
 
   test('never applies the limits a report records, however high or low', () => {
@@ -391,7 +392,7 @@ describe('readReport', () => {
     const made = createStaticReport({
       model: wide,
       matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
-      limits: { maxParameters: 30 },
+      limits: { maxParameters: 70 },
       toolVersion: '1.2.3',
     });
     const text = JSON.parse(formatReport(made)) as unknown;
@@ -402,21 +403,21 @@ describe('readReport', () => {
       {
         code: 'TOO_MANY_PARAMETERS',
         severity: 'error',
-        message: 'The model has 22 parameters; the limit is 20',
+        message: 'The model has 66 parameters; the limit is 64',
         path: '/model/parameters',
-        hint: 'Raise maxParameters to at least 22, or remove parameters.',
-        limit: { name: 'maxParameters', needed: 22 },
+        hint: 'Raise maxParameters to at least 66, or remove parameters.',
+        limit: { name: 'maxParameters', needed: 66 },
       },
       {
         code: 'REPORT_LIMITS_HIGHER',
         severity: 'warning',
-        message: 'The report was produced with maxParameters 30; it is being read with 20',
+        message: 'The report was produced with maxParameters 70; it is being read with 64',
         path: '/limits/maxParameters',
         hint: UNCHECKED,
       },
     ]);
     // What the model needs is enough; the reader does not have to match the report.
-    expect(readReport(text, { limits: { maxParameters: 22 } })).toEqual(made);
+    expect(readReport(text, { limits: { maxParameters: 66 } })).toEqual(made);
   });
 
   test('gives what a report records of its limits as a note, never as a value to raise to', () => {
@@ -425,7 +426,7 @@ describe('readReport', () => {
         createStaticReport({
           model: wide,
           matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
-          limits: { maxParameters: 22 },
+          limits: { maxParameters: 66 },
           toolVersion: '1.2.3',
         }),
       ),
@@ -445,7 +446,7 @@ describe('readReport', () => {
     ]);
     // Only the count that was taken says how far to raise a limit.
     expect(error.diagnostics.flatMap((d) => (d.limit === undefined ? [] : [d.limit]))).toEqual([
-      { name: 'maxParameters', needed: 22 },
+      { name: 'maxParameters', needed: 66 },
     ]);
     expect(
       new Set(error.diagnostics.slice(1).map((d) => `${d.severity}: ${d.hint ?? ''}`)),
@@ -463,9 +464,7 @@ describe('readReport', () => {
         return thrown;
       }
     };
-    const untimed = stored();
-    untimed.limits.analysisTimeMs = null;
-    expect(timedOut(untimed)).toMatchObject({
+    expect(timedOut(stored())).toMatchObject({
       diagnostics: [
         { code: 'ANALYSIS_TIME_EXCEEDED' },
         {
@@ -475,7 +474,9 @@ describe('readReport', () => {
         },
       ],
     });
-    expect(timedOut(stored())).toMatchObject({
+    const timed = stored();
+    timed.limits.analysisTimeMs = 30_000;
+    expect(timedOut(timed)).toMatchObject({
       code: 'ANALYSIS_INCOMPLETE',
       message: 'The run did not finish within 1 ms (analysisTimeMs)',
       diagnostics: [
@@ -493,25 +494,25 @@ describe('readReport', () => {
     const made = createStaticReport({
       model: wide,
       matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
-      limits: { maxParameters: 22 },
+      limits: { maxParameters: 66 },
       toolVersion: '1.2.3',
     });
     const edited = JSON.parse(formatReport(made)) as Mutable<StaticReport>;
-    Object.assign(edited.limits, { maxParameters: 21, maxInteractions: 40 });
+    Object.assign(edited.limits, { maxParameters: 65, maxInteractions: 40 });
     const error = rejection(edited);
     expect(error.code).toBe('INVALID_REPORT');
     expect(error.diagnostics).toEqual([
       {
         code: 'REPORT_INCONSISTENT',
         severity: 'error',
-        message: 'The report records maxParameters 21, but its model has 22 parameters',
+        message: 'The report records maxParameters 65, but its model has 66 parameters',
         path: '/limits/maxParameters',
         hint: 'Regenerate the report instead of editing it.',
       },
     ]);
     // Every count the refusal took is compared, and only the ones it took.
-    const tight = { limits: { maxParameters: 22, maxRawConfigurations: 3, maxInteractions: 5 } };
-    Object.assign(edited.limits, { maxParameters: 22, maxRawConfigurations: 3 });
+    const tight = { limits: { maxParameters: 66, maxRawConfigurations: 3, maxInteractions: 5 } };
+    Object.assign(edited.limits, { maxParameters: 66, maxRawConfigurations: 3 });
     expect(issues(edited, tight)).toEqual([
       ['REPORT_INCONSISTENT', '/limits/maxRawConfigurations'],
       ['REPORT_INCONSISTENT', '/limits/maxInteractions'],

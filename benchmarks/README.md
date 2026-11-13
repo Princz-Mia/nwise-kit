@@ -46,17 +46,17 @@ against 256 MiB.
 
 - Time grows with the number of valid configurations times the number of
   parameter groups, which is why `threeway-16x2` is the slowest analysis
-  here. The default limits (a million raw configurations, 131,072
-  parameter groups, 30 seconds) bound the worst case.
+  here. The default limits on size (a billion raw configurations, 131,072
+  parameter groups) bound the worst case at days, not at minutes: no run
+  has a time limit unless `analysisTimeMs` is set.
 - Peak memory includes the Node.js runtime itself and garbage from all
   twelve runs in the process, so it overstates what a single analysis
   needs.
-- Recommendation time is reported separately from analysis time. It is
-  bounded by the work budget (20 million membership checks by default)
-  and by the time limit of the run. The search scores a configuration
-  again only while it could still be the best choice, so its time depends
-  on how often the best gain drops as well as on the size of the model;
-  `suggest-10x3` includes enumerating the model and reaches its target
-  inside the budget.
+- Recommendation time is reported separately from analysis time. Nothing
+  bounds it by default: the limits on work (`suggestionWork`) and on time
+  (`analysisTimeMs`) apply only when they are set. The search scores a
+  configuration again only while it could still be the best choice, so
+  its time depends on how often the best gain drops as well as on the
+  size of the model; `suggest-10x3` includes enumerating the model.
 - These are measurements of synthetic models on one machine. They are not
   a promise for other hardware or for models of a different shape.

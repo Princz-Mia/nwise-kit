@@ -152,23 +152,23 @@ describe('the Vitest adapter and reporter in real runs', { timeout: 120_000 }, (
   });
 
   test('bind and analyse a model under a limit raised in the reporter', () => {
-    const run = runFixtureWith({ NWISE_KIT_MAX_PARAMETERS: '22' }, 'limits', 'wide');
+    const run = runFixtureWith({ NWISE_KIT_MAX_PARAMETERS: '66' }, 'limits', 'wide');
     expect(run.code).toBe(0);
     const { path, report } = onlyReport(run.out);
-    expect(Object.keys(report.model.parameters)).toHaveLength(22);
-    expect(report.metrics.passed).toMatchObject({ covered: 252, total: 252 });
-    expect(report.limits).toMatchObject({ maxParameters: 22, analysisTimeMs: 300_000 });
+    expect(Object.keys(report.model.parameters)).toHaveLength(66);
+    expect(report.metrics.passed).toMatchObject({ covered: 2210, total: 2210 });
+    expect(report.limits).toMatchObject({ maxParameters: 66, analysisTimeMs: 300_000 });
     // Reading the report back takes the same raise, as analysing the model would.
     const gate = ['--metric', 'passed', '--min-coverage', '100'];
     expect(check(path, ...gate)).toBe(3);
-    expect(check(path, ...gate, '--limit', 'maxParameters=22')).toBe(0);
+    expect(check(path, ...gate, '--limit', 'maxParameters=66')).toBe(0);
   });
 
   test('refuse a model over a limit in the test file, naming the reporter option', () => {
     const run = runFixture('limits');
     expect(run.code).toBe(1);
     expect(run.output).toContain(
-      'The model is larger than the limits allow. Raise with: new NwiseKitReporter({ limits: { maxParameters: 22 } })',
+      'The model is larger than the limits allow. Raise with: new NwiseKitReporter({ limits: { maxParameters: 66 } })',
     );
     // A model with another error as well is not told to raise a limit: it would still be refused.
     expect(run.output).toContain('The model has 2 errors');
