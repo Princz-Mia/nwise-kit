@@ -107,6 +107,27 @@ describe('nwise-kit check', () => {
     expect(result.stderr).toContain('REPORT_INCONSISTENT: /metrics');
   });
 
+  test('exits 2 for a report whose limits were recorded by another version', () => {
+    const stored = JSON.parse(readFileSync(report, 'utf8')) as { limits: Record<string, unknown> };
+    delete stored.limits['maxInteractionCells'];
+    writeFileSync(report, JSON.stringify(stored));
+    const result = runCli(
+      'check',
+      '--input',
+      report,
+      '--metric',
+      'declared',
+      '--min-coverage',
+      '0',
+    );
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      `nwise-kit: INVALID_REPORT: ${report}: The report has 1 error\n` +
+        '  error MISSING_KEY: /limits: The record of limits is missing "maxInteractionCells"\n' +
+        '    hint: Regenerate the report with this version.\n',
+    );
+  });
+
   test('exits 2 for an unsupported report version', () => {
     const stored = JSON.parse(readFileSync(report, 'utf8')) as { schemaVersion: number };
     stored.schemaVersion = 2;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
 import { parseJson } from '../../../src/model/json.js';
+import type { Limits } from '../../../src/model/limits.js';
 import {
   DEEPEST_CONSTRAINT,
   DEFAULT_LIMITS,
@@ -166,10 +167,6 @@ describe('readReport', () => {
     const badRow = stored();
     at(badRow.matrix.cases, 0).values['A'] = 1;
     expect(issues(badRow)).toEqual([['CONSTRAINT_VIOLATION', '/matrix/cases/0']]);
-
-    const badLimits = stored();
-    badLimits.limits.maxParameters = 0;
-    expect(issues(badLimits)).toEqual([['INVALID_LIMIT', '/limits']]);
   });
 
   test('rejects unknown keys, other kinds and bad metadata', () => {
@@ -184,6 +181,101 @@ describe('readReport', () => {
 
   test('rejects an unsupported schema version', () => {
     expect(rejection({ ...stored(), schemaVersion: 2 }).code).toBe('UNSUPPORTED_SCHEMA_VERSION');
+  });
+
+  test.each([[null], [5], ['high'], [[]]])('rejects limits recorded as %j', (limits) => {
+    const error = rejection({ ...stored(), limits });
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics).toMatchObject([
+      { code: 'INVALID_TYPE', path: '/limits', hint: 'Regenerate the report with this version.' },
+    ]);
+  });
+
+  test('rejects a record of limits that lacks a limit or has another key', () => {
+    expect(issues({ ...stored(), limits: {} })).toEqual(
+      LIMIT_NAMES.map(() => ['MISSING_KEY', '/limits']),
+    );
+    const older = stored();
+    delete (older.limits as Partial<Mutable<Limits>>).maxParameterGroups;
+    expect(rejection(older).diagnostics).toEqual([
+      {
+        code: 'MISSING_KEY',
+        severity: 'error',
+        message: 'The record of limits is missing "maxParameterGroups"',
+        path: '/limits',
+        hint: 'Regenerate the report with this version.',
+      },
+    ]);
+    const extra = stored();
+    Object.assign(extra.limits, { maxCases: 5 });
+    // An unknown key keeps the hint that lists the keys there are.
+    expect(rejection(extra).diagnostics).toEqual([
+      {
+        code: 'UNKNOWN_KEY',
+        severity: 'error',
+        message: 'Unknown key "maxCases" in The record of limits',
+        path: '/limits/maxCases',
+        hint: `Allowed keys: ${LIMIT_NAMES.map((name) => `"${name}"`).join(', ')}.`,
+      },
+    ]);
+    // Reported together with whatever else is wrong with the shape of the report.
+    expect(issues({ ...stored(), durationMs: -1, limits: 5 })).toEqual([
+      ['INVALID_TYPE', '/durationMs'],
+      ['INVALID_TYPE', '/limits'],
+    ]);
+  });
+
+  test('rejects a record of limits with more unknown keys than one call takes arguments', () => {
+    const keys = 200_000;
+    const crowded = {
+      ...stored(),
+      limits: Object.fromEntries(Array.from({ length: keys }, (_, i) => [`k${String(i)}`, 1])),
+    };
+    const error = rejection(crowded);
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics).toHaveLength(keys + LIMIT_NAMES.length);
+    expect(error.diagnostics[keys - 1]).toMatchObject({
+      code: 'UNKNOWN_KEY',
+      path: `/limits/k${String(keys - 1)}`,
+    });
+    expect(error.diagnostics[keys]).toMatchObject({ code: 'MISSING_KEY', path: '/limits' });
+  });
+
+  test('rejects a recorded limit that no limits may hold, at its place in the report', () => {
+    const edited = stored();
+    Object.assign(edited.limits, {
+      maxParameters: 0,
+      maxConstraintDepth: DEEPEST_CONSTRAINT + 1,
+      maxInteractions: null,
+      analysisTimeMs: 1.5,
+    });
+    const error = rejection(edited);
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics.map((d) => [d.code, d.path, d.message])).toEqual([
+      [
+        'INVALID_LIMIT',
+        '/limits/maxParameters',
+        'Limit "maxParameters" must be a positive integer',
+      ],
+      [
+        'INVALID_LIMIT',
+        '/limits/maxConstraintDepth',
+        'Limit "maxConstraintDepth" may be at most 500; deeper expressions overflow the call stack',
+      ],
+      [
+        'INVALID_LIMIT',
+        '/limits/maxInteractions',
+        'Limit "maxInteractions" must be a positive integer; only analysisTimeMs and suggestionWork may be null',
+      ],
+      [
+        'INVALID_LIMIT',
+        '/limits/analysisTimeMs',
+        'Limit "analysisTimeMs" must be a positive integer or null',
+      ],
+    ]);
+    expect(new Set(error.diagnostics.map((d) => d.hint))).toEqual(
+      new Set(['Regenerate the report with this version.']),
+    );
   });
 
   test('refuses to recompute with limits above the ceiling of the reader', () => {

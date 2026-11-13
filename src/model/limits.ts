@@ -111,7 +111,7 @@ export function limitsExceeded(diagnostics: readonly Diagnostic[]): NwiseKitErro
 }
 
 /** What is wrong with `value` as the limit `key`, or null when it is acceptable. */
-function limitProblem(key: keyof Limits, value: unknown): string | null {
+export function limitProblem(key: keyof Limits, value: unknown): string | null {
   const nullable = NULLABLE_LIMITS.includes(key);
   if (value === null) {
     return nullable

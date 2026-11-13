@@ -160,3 +160,8 @@ it is released.
   `ANALYSIS_TIME_EXCEEDED`) names the limit in the same `limit` field, and
   for the first two the hint and `needed` give a value that is always
   enough.
+- The limits in a report must be an object with every limit, each a value
+  that limit may have. Anything else is `INVALID_REPORT` with a path under
+  `/limits` and the hint to regenerate the report. `null` or a number
+  there used to end in a `TypeError`, and a report that lacked a limit was
+  read with the default for it.

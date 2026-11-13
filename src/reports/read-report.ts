@@ -3,7 +3,7 @@ import { NwiseKitError } from '../errors.js';
 import { sameJson } from '../model/canonical.js';
 import { prepareMatrix, prepareModel } from '../coverage/inputs.js';
 import type { Limits } from '../model/limits.js';
-import { resolveLimits } from '../model/limits.js';
+import { LIMIT_NAMES, limitProblem, resolveLimits } from '../model/limits.js';
 import { checkIdentifier, checkObject, Issues } from '../model/shape.js';
 import type { Report } from './report.js';
 import { REPORT_SCHEMA_VERSION, runtimeReportFor, staticReportFor } from './report.js';
@@ -52,11 +52,12 @@ const DERIVED_KEYS = [
 const EMBEDDED_ERRORS: readonly ErrorCode[] = [
   'INVALID_MODEL',
   'INVALID_MATRIX',
-  'INVALID_LIMITS',
   'UNSUPPORTED_SCHEMA_VERSION',
   'UNSATISFIABLE_MODEL',
   'INVALID_EVIDENCE',
 ];
+
+const REGENERATE = 'Regenerate the report with this version.';
 
 export interface ReadReportOptions {
   /**
@@ -115,6 +116,7 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
   if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) {
     issues.error('INVALID_TYPE', '/durationMs', 'durationMs must be a non-negative number');
   }
+  checkStoredLimits(issues, input['limits']);
   if (issues.count > 0) {
     throw invalid(issues.diagnostics);
   }
@@ -136,11 +138,34 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
   return { ...fresh, durationMs: duration as number };
 }
 
+/**
+ * Checks the limits a report records: an object with every limit, each a
+ * value that limit may have. They say how the report was produced.
+ */
+function checkStoredLimits(issues: Issues, value: unknown): void {
+  const found = new Issues();
+  if (checkObject(found, value, '/limits', 'The record of limits', LIMIT_NAMES)) {
+    for (const name of LIMIT_NAMES.filter((key) => Object.hasOwn(value, key))) {
+      const problem = limitProblem(name, value[name]);
+      if (problem !== null) {
+        found.error('INVALID_LIMIT', `/limits/${name}`, problem);
+      }
+    }
+  }
+  // One at a time: a record can have more unknown keys than a call takes arguments.
+  for (const diagnostic of found.diagnostics) {
+    issues.diagnostics.push({ hint: REGENERATE, ...diagnostic });
+  }
+}
+
+/** Checked limits as an object of their own, in the order limits are written. */
+function inOrder(limits: Limits): Limits {
+  return Object.fromEntries(LIMIT_NAMES.map((name) => [name, limits[name]])) as unknown as Limits;
+}
+
 function recompute(input: Record<string, unknown>, maxLimits: Limits): Report {
-  const limits = within('/limits', () => resolveLimits(input['limits'] as Partial<Limits>));
-  const tooHigh = (Object.keys(limits) as (keyof Limits)[]).filter((key) =>
-    isAbove(limits[key], maxLimits[key]),
-  );
+  const limits = inOrder(input['limits'] as Limits);
+  const tooHigh = LIMIT_NAMES.filter((key) => isAbove(limits[key], maxLimits[key]));
   if (tooHigh.length > 0) {
     throw invalid(tooHigh.map((key) => aboveCeiling(key, limits[key], maxLimits[key])));
   }
