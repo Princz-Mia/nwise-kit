@@ -50,7 +50,9 @@ it is released.
   chosen and what they cover. On a terminal it is one line drawn over
   itself after the first second; elsewhere a plain line after ten seconds
   and then every thirty. `--no-progress` turns it off. Ctrl+C still stops
-  a run at once and nothing is written then.
+  a run at once and nothing is written then. Output whose reader has gone
+  away, as in `nwise-kit ... | head`, no longer ends a run with an error
+  of its own.
 - Vitest integration: `createMatrixSuite` from `nwise-kit/vitest` and
   `NwiseKitReporter` from `nwise-kit/reporter`, measuring observed and
   passed coverage per run with retries, skips, filters and crashes handled.

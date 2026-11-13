@@ -36,23 +36,61 @@ function largeFiles(): { dir: string; model: string; cases: string } {
 interface Ended {
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
+  /** What came first on standard error; nothing after it is read. */
+  readonly firstOutput: string;
+  /** Milliseconds from that first output to the end of the process. */
+  readonly afterFirstOutput: number;
 }
 
-/** Runs the built CLI with its output piped, and interrupts it after `interruptAfterMs`. */
-function runPiped(args: readonly string[], interruptAfterMs: number): Promise<Ended> {
+/**
+ * Runs the built CLI with its output piped. The reading end of standard
+ * error is closed after the first output, as when a reader such as "head"
+ * has seen enough. The run is interrupted after `interruptAfterMs`, if given.
+ */
+function runPiped(args: readonly string[], interruptAfterMs?: number): Promise<Ended> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stderr.resume();
+    let firstOutput = '';
+    let firstOutputAt = Infinity;
+    child.stderr.once('data', (chunk: Buffer) => {
+      firstOutput = chunk.toString('utf8');
+      firstOutputAt = performance.now();
+      child.stderr.destroy();
+    });
     child.stdout.resume();
     child.on('error', reject);
     child.on('exit', (code, signal) => {
-      resolve({ code, signal });
+      resolve({ code, signal, firstOutput, afterFirstOutput: performance.now() - firstOutputAt });
     });
-    setTimeout(() => child.kill('SIGINT'), interruptAfterMs);
+    if (interruptAfterMs !== undefined) {
+      setTimeout(() => child.kill('SIGINT'), interruptAfterMs);
+    }
   });
 }
 
 describe('a long run of the built nwise-kit binary', () => {
+  // Takes twelve seconds: where standard error is not a terminal the first line comes after ten.
+  test('says how far it is while it runs, and keeps its exit code once nobody reads', async () => {
+    const { model, cases } = largeFiles();
+    const time = ['--limit', 'analysisTimeMs=12000'];
+    const ended = await runPiped([
+      'analyze',
+      '--model',
+      model,
+      '--cases',
+      cases,
+      ...RAISED,
+      ...time,
+    ]);
+    expect(ended.firstOutput).toMatch(
+      /^nwise-kit: 10 s, enumerating \d+% of 43046721 configurations, \d+ valid\n$/,
+    );
+    // The line arrived about two seconds before the time limit ended the run, not along with its end.
+    expect(ended.afterFirstOutput).toBeGreaterThan(500);
+    // The error of the time limit had no reader left; the exit code is still the one it has.
+    expect(ended.code).toBe(3);
+  }, 60_000);
+
   // On Windows a child process cannot be sent Ctrl+C from here: kill() ends it whatever it does.
   test.skipIf(process.platform === 'win32')(
     'ends at once when it is interrupted, and leaves no file behind',
