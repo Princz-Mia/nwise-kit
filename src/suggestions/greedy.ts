@@ -3,8 +3,8 @@ import { CoverageSet } from '../coverage/coverage.js';
 import type { Inputs } from '../coverage/inputs.js';
 import { prepareInputs } from '../coverage/inputs.js';
 import { meetsThreshold, parseThreshold } from '../coverage/threshold.js';
-import type { Universe } from '../coverage/universe.js';
-import { buildUniverse, cellOf } from '../coverage/universe.js';
+import type { Group, Universe } from '../coverage/universe.js';
+import { buildUniverse } from '../coverage/universe.js';
 import type { Diagnostic } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
 import { contribution } from '../evidence/lifecycle.js';
@@ -19,8 +19,11 @@ import { compareCodeUnits } from '../model/types.js';
 /**
  * Identifies the selection rule and how work is counted. Changing either
  * changes the identifier, so results stay comparable across versions.
+ * `greedy-v2` chooses what `greedy-v1` chose, but scores a candidate only
+ * when its last known gain could still win, and only against the groups
+ * that miss an interaction, so the same budget reaches further.
  */
-export const ALGORITHM = 'greedy-v1';
+export const ALGORITHM = 'greedy-v2';
 
 export type Basis = 'declared' | 'observed' | 'passed';
 
@@ -216,12 +219,211 @@ interface Search {
   readonly work: number;
 }
 
+/** The parameter groups of one strength as flat tables. */
+export interface GroupTables {
+  /** Parameter positions of every group, `t` for each. */
+  readonly position: Int32Array;
+  /** Mixed-radix weight of each of those parameters. */
+  readonly stride: Float64Array;
+  /** Where the cells of each group start in one map of all groups. */
+  readonly firstCell: Float64Array;
+  /** Cells of all groups together, valid or not. */
+  readonly cells: number;
+}
+
 /**
- * The greedy loop. Each step scores every remaining candidate in a full
- * pass, counting one unit of work per candidate-interaction membership
- * check, before committing to a choice. If the work budget runs out
- * part-way through a pass, that pass is discarded: no candidate is ever
- * chosen from a partial scan. `covered` is updated in place.
+ * Lays out groups of `t` parameters as flat tables. Strides and offsets
+ * are doubles, so a cell position past 2^31 stays exact instead of
+ * wrapping around.
+ */
+export function flattenGroups(groups: readonly Group[], t: number): GroupTables {
+  const position = new Int32Array(groups.length * t);
+  const stride = new Float64Array(groups.length * t);
+  const firstCell = new Float64Array(groups.length);
+  let cells = 0;
+  groups.forEach((group, g) => {
+    position.set(group.parameters, g * t);
+    stride.set(group.strides, g * t);
+    firstCell[g] = cells;
+    cells += group.size;
+  });
+  return { position, stride, firstCell, cells };
+}
+
+/** The valid interactions still to cover, seen from one configuration at a time. */
+interface MissingInteractions {
+  /** How many groups still miss an interaction: the cost of a score and the most it returns. */
+  readonly openCount: () => number;
+  /** How many missing interactions the configuration in the buffer contains. */
+  readonly gain: () => number;
+  /** Marks the interactions of the configuration in the buffer as covered. */
+  readonly cover: () => void;
+}
+
+/**
+ * Maps the valid interactions that `covered` lacks, over all groups of the
+ * model strength. A group is open while it misses an interaction; a
+ * configuration gains nothing from the others, so only open groups are
+ * looked at. The configuration is read from `x`, a buffer the caller
+ * fills: the tables and the buffer are fixed for the whole search, which
+ * keeps the scoring loop fast.
+ */
+function missingInteractions(
+  universe: Universe,
+  covered: CoverageSet,
+  x: Int32Array,
+): MissingInteractions {
+  const groups = universe.groups;
+  const t = universe.strength;
+  const { position, stride, firstCell, cells } = flattenGroups(groups, t);
+  /** 1 for each cell that is a valid interaction and not covered. */
+  const missing = new Uint8Array(cells);
+  /** Missing interactions of each group. */
+  const left = new Float64Array(groups.length);
+  /** The open groups in group order; the first `openCount` entries count. */
+  const open = new Int32Array(groups.length);
+  let openCount = 0;
+  groups.forEach((group, g) => {
+    const valid = universe.valid[g] as Uint8Array;
+    const first = firstCell[g] as number;
+    let unmet = 0;
+    for (let cell = 0; cell < group.size; cell++) {
+      if (valid[cell] === 1 && !covered.has(g, cell)) {
+        missing[first + cell] = 1;
+        unmet++;
+      }
+    }
+    left[g] = unmet;
+    if (unmet > 0) {
+      open[openCount++] = g;
+    }
+  });
+
+  /** Where the configuration falls in the map for group `g`. */
+  const cellAt = (g: number): number => {
+    let cell = firstCell[g] as number;
+    for (let k = g * t, end = k + t; k < end; k++) {
+      cell += (x[position[k] as number] as number) * (stride[k] as number);
+    }
+    return cell;
+  };
+  const gain = (): number => {
+    let sum = 0;
+    for (let o = 0; o < openCount; o++) {
+      sum += missing[cellAt(open[o] as number)] as number;
+    }
+    return sum;
+  };
+  const cover = (): void => {
+    let kept = 0;
+    for (let o = 0; o < openCount; o++) {
+      const g = open[o] as number;
+      const cell = cellAt(g);
+      if (missing[cell] === 1) {
+        missing[cell] = 0;
+        left[g] = (left[g] as number) - 1;
+      }
+      // A group with nothing left is closed for the rest of the search.
+      if ((left[g] as number) > 0) {
+        open[kept++] = g;
+      }
+    }
+    openCount = kept;
+  };
+  return { openCount: () => openCount, gain, cover };
+}
+
+/**
+ * Refuses a search whose candidates cannot be ordered exactly. A candidate
+ * waits under the key `(ceiling - bound) * count + index`, where `ceiling`
+ * is the number of open groups at the start. Every key has to be a safe
+ * integer for the order, and for the index and bound read back from it,
+ * to be exact.
+ */
+export function requireExactKeys(count: number, ceiling: number): void {
+  if ((ceiling + 1) * count > Number.MAX_SAFE_INTEGER) {
+    throw new NwiseKitError(
+      'LIMIT_EXCEEDED',
+      `The search cannot order ${String(count)} configurations over ${String(ceiling)} parameter groups exactly`,
+      [
+        {
+          code: 'SEARCH_TOO_LARGE',
+          severity: 'error',
+          message: `Configurations times parameter groups must stay below ${String(Number.MAX_SAFE_INTEGER)}`,
+          hint: 'Lower maxValidConfigurations, or lower the strength or remove parameters.',
+        },
+      ],
+    );
+  }
+}
+
+/** The candidates not chosen yet, smallest key first. */
+interface CandidateHeap {
+  readonly size: () => number;
+  /** The smallest key; the heap must not be empty. */
+  readonly top: () => number;
+  /** Puts `key` in place of the smallest key and restores the order. */
+  readonly replaceTop: (key: number) => void;
+  /** Removes the smallest key. */
+  readonly pop: () => void;
+}
+
+/**
+ * A binary heap of one key for each of `count` candidates. It starts with
+ * the keys 0, 1, 2, ..., which already form a heap. Keys stay distinct,
+ * because each ends in the index of its candidate.
+ */
+function candidateHeap(count: number): CandidateHeap {
+  const keys = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    keys[i] = i;
+  }
+  let size = count;
+  const replaceTop = (key: number): void => {
+    let at = 0;
+    for (;;) {
+      let child = 2 * at + 1;
+      if (child >= size) {
+        break;
+      }
+      let least = keys[child] as number;
+      if (child + 1 < size && (keys[child + 1] as number) < least) {
+        child++;
+        least = keys[child] as number;
+      }
+      if (least > key) {
+        break;
+      }
+      keys[at] = least;
+      at = child;
+    }
+    keys[at] = key;
+  };
+  const pop = (): void => {
+    size--;
+    if (size > 0) {
+      replaceTop(keys[size] as number);
+    }
+  };
+  return { size: () => size, top: () => keys[0] as number, replaceTop, pop };
+}
+
+/**
+ * The greedy loop. Each step chooses the candidate that covers the most
+ * missing interactions, the earliest in canonical order on ties.
+ *
+ * Covering more can only lower a candidate's gain, so the gain a candidate
+ * had when it was last scored is an upper bound on its gain now. Candidates
+ * wait in a heap ordered by that bound, largest first and earliest first
+ * among equals, and only the one on top is scored again. Once the top
+ * candidate's bound is its gain against the current coverage, no other
+ * candidate can beat it or tie with it from an earlier position, so it is
+ * exactly the candidate a scan of all of them would choose.
+ *
+ * Scoring a candidate looks only at the groups that still miss an
+ * interaction and costs one unit of work for each. If the work budget
+ * cannot pay for the next score the search stops, and nothing is chosen
+ * from bounds alone. `covered` is updated in place.
  */
 export function supplement(
   universe: Universe,
@@ -230,16 +432,19 @@ export function supplement(
   maxNewCases: number,
   workBudget: number,
 ): Search {
-  const n = universe.model.parameters.length;
   const count = universe.validConfigurations;
-  const groups = universe.groups;
   const store = universe.configurations;
   if (store === null) {
     throw new Error('Internal error: the search needs a universe that kept its configurations');
   }
-  const chosen = new Uint8Array(count);
-  // The candidate being scored, and after a pass the one that was chosen.
-  const x = new Int32Array(n);
+  // The candidate being scored, and then the one that was chosen.
+  const x = new Int32Array(universe.model.parameters.length);
+  const missing = missingInteractions(universe, covered, x);
+  // No candidate can gain more than one interaction per open group, so every
+  // bound starts there, and a key orders by bound and then by position.
+  const ceiling = missing.openCount();
+  requireExactKeys(count, ceiling);
+  const heap = candidateHeap(count);
   const picks: Selection[] = [];
   let work = 0;
 
@@ -250,37 +455,53 @@ export function supplement(
     if (picks.length >= maxNewCases) {
       return { picks, stopReason: 'case-budget', work };
     }
+    // The smallest key among the candidates scored since the last choice. Their
+    // bounds are exact, so when that key is on top it needs no second score.
+    let exact = Infinity;
     let best = -1;
     let bestGain = 0;
-    for (let i = 0; i < count; i++) {
-      if (chosen[i] === 1) {
-        continue;
+    while (heap.size() > 0) {
+      const key = heap.top();
+      const i = key % count;
+      const bound = ceiling - (key - i) / count;
+      if (key === exact) {
+        best = i;
+        bestGain = bound;
+        break;
       }
-      if (work + groups.length > workBudget) {
+      const cost = missing.openCount();
+      if (work + cost > workBudget) {
         return { picks, stopReason: 'work-budget', work };
       }
+      work += cost;
       store.read(i, x);
-      let gain = 0;
-      for (let g = 0; g < groups.length; g++) {
-        work++;
-        if (!covered.has(g, cellOf(groups[g] as (typeof groups)[number], x))) {
-          gain++;
-        }
+      const gain = missing.gain();
+      // Also catches a gain that is not a number, which no comparison accepts.
+      if (!(gain <= bound)) {
+        throw new Error('Internal error: a candidate gained more than its bound');
       }
-      // Strictly greater keeps the earliest candidate, which is the canonical tie-break.
-      if (gain > bestGain) {
+      if (gain === bound) {
         best = i;
         bestGain = gain;
+        break;
+      }
+      const lowered = (ceiling - gain) * count + i;
+      heap.replaceTop(lowered);
+      if (lowered < exact) {
+        exact = lowered;
       }
     }
-    if (best < 0) {
+    if (bestGain === 0) {
       throw new Error(
         'Internal error: valid interactions remain but no candidate covers any of them',
       );
     }
-    chosen[best] = 1;
+    heap.pop();
     store.read(best, x);
-    covered.add(x);
+    missing.cover();
+    if (covered.add(x) !== bestGain) {
+      throw new Error('Internal error: the search and the coverage disagree about a gain');
+    }
     picks.push({ indices: Array.from(x), gain: bestGain, projected: covered.metric() });
   }
 }

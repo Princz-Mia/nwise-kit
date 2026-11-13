@@ -52,3 +52,18 @@ it is released.
   defaults refuse, is then analysed in about 50 MB instead of 1.3 GB, and
   models whose parameters times valid configurations reach 134 million no
   longer fail with `Invalid array length`.
+- The recommendation search behind `suggest`, `generate` and `suggestCases`
+  chooses the same cases with far less work. It scores a configuration
+  again only while its last known gain could still be the best, and only
+  against the parameter groups that still miss an interaction. Work counts
+  the checks actually made, so the same `suggestionWork` budget reaches
+  further: for ten three-valued parameters `generate` now reaches full
+  pairwise coverage with 15 cases under the default work budget (3.7
+  million checks), where the search used to stop at 68.89% after 20
+  million. `suggest` and `suggestCases` do the same once their case budget,
+  10 by default, allows 15 cases. With `limits` raised, 13 three-valued
+  parameters take 1.3 s to search instead of 22 s, and ten four-valued
+  parameters at strength 3 take 1.4 s instead of 178 s.
+- Because work figures and budget stops differ, results now carry the
+  algorithm id `greedy-v2`, and `readSuggestionsFile` refuses a file made
+  with another id; regenerate it.

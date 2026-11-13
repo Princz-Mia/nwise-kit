@@ -42,7 +42,7 @@
       "const": "suggestions"
     },
     "algorithm": {
-      "const": "greedy-v1"
+      "const": "greedy-v2"
     },
     "basis": {
       "enum": ["declared", "observed", "passed"]

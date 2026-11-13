@@ -38,7 +38,28 @@ describe('readSuggestionsFile', () => {
     expect(paths(stored(), '0'.repeat(64))).toEqual(['/matrixHash']);
   });
 
+  test('refuses a file made by another version of the search', () => {
+    expect(file.algorithm).toBe('greedy-v2');
+    try {
+      readSuggestionsFile({ ...stored(), algorithm: 'greedy-v1' }, file.matrixHash);
+      expect.unreachable('a greedy-v1 file was read');
+    } catch (error) {
+      expect(error).toBeInstanceOf(NwiseKitError);
+      expect((error as NwiseKitError).code).toBe('INVALID_REPORT');
+      expect((error as NwiseKitError).diagnostics).toEqual([
+        {
+          code: 'INVALID_TYPE',
+          severity: 'error',
+          path: '/algorithm',
+          message:
+            'The suggestions were made by a different version of the search; regenerate them',
+        },
+      ]);
+    }
+  });
+
   test.each<[string, unknown, string]>([
+    ['algorithm', 2, '/algorithm'],
     ['basis', 'lines', '/basis'],
     ['stopReason', { replace: 1 }, '/stopReason'],
     ['target', 100, '/target'],
