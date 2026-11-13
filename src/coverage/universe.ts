@@ -92,7 +92,9 @@ export function buildUniverse(
   options: UniverseOptions = {},
 ): Universe {
   const now = options.now ?? (() => performance.now());
-  const started = now();
+  // Without a time limit the clock is not read at all.
+  const timeLimit = limits.analysisTimeMs;
+  const started = timeLimit === null ? 0 : now();
   const sizes = model.parameters.map((p) => p.values.length);
   const n = sizes.length;
   const strength = model.strength;
@@ -160,11 +162,8 @@ export function buildUniverse(
   for (let k = 0; k < total; k++) {
     if (++work >= CLOCK_INTERVAL) {
       work = 0;
-      if (now() - started > limits.analysisTimeMs) {
-        throw incomplete(
-          'ANALYSIS_TIME_EXCEEDED',
-          `Enumeration did not finish within ${String(limits.analysisTimeMs)} ms`,
-        );
+      if (timeLimit !== null && now() - started > timeLimit) {
+        throw timeExceeded(timeLimit);
       }
     }
     if (satisfiesAll(constraints, x)) {
@@ -200,11 +199,8 @@ export function buildUniverse(
     }
     advance(x, sizes);
   }
-  if (now() - started > limits.analysisTimeMs) {
-    throw incomplete(
-      'ANALYSIS_TIME_EXCEEDED',
-      `Enumeration did not finish within ${String(limits.analysisTimeMs)} ms`,
-    );
+  if (timeLimit !== null && now() - started > timeLimit) {
+    throw timeExceeded(timeLimit);
   }
 
   if (validCount === 0) {
@@ -325,6 +321,15 @@ function unreachableValues(model: Model, reachable: readonly Uint8Array[]): Diag
     });
   });
   return diagnostics;
+}
+
+/** The error of an enumeration that ran past its time limit. */
+function timeExceeded(limitMs: number): NwiseKitError {
+  return incomplete(
+    'ANALYSIS_TIME_EXCEEDED',
+    `Enumeration did not finish within ${String(limitMs)} ms`,
+    'Reduce the model, or raise analysisTimeMs; null means no time limit.',
+  );
 }
 
 function incomplete(

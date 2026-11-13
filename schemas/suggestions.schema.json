@@ -166,7 +166,7 @@
           "minimum": 0
         },
         "budget": {
-          "$ref": "#/$defs/positiveInteger"
+          "$ref": "#/$defs/positiveIntegerOrNull"
         }
       }
     },
@@ -217,10 +217,10 @@
           "$ref": "#/$defs/positiveInteger"
         },
         "analysisTimeMs": {
-          "$ref": "#/$defs/positiveInteger"
+          "$ref": "#/$defs/positiveIntegerOrNull"
         },
         "suggestionWork": {
-          "$ref": "#/$defs/positiveInteger"
+          "$ref": "#/$defs/positiveIntegerOrNull"
         }
       }
     },
@@ -236,6 +236,10 @@
     },
     "positiveInteger": {
       "type": "integer",
+      "minimum": 1
+    },
+    "positiveIntegerOrNull": {
+      "type": ["integer", "null"],
       "minimum": 1
     },
     "metric": {

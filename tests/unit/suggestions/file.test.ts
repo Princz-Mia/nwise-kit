@@ -46,6 +46,24 @@ describe('suggestions file', () => {
     });
   });
 
+  test('writes no time or work limit and no work budget as null, which the schema accepts', () => {
+    const result = suggestCases({
+      model: golden,
+      cases: goldenRows('000', '111'),
+      limits: { analysisTimeMs: null, suggestionWork: null },
+    });
+    expect(result.work.budget).toBeNull();
+    const written = JSON.parse(formatSuggestions(createSuggestionsFile(result, '1.2.3'))) as {
+      work: { used: number; budget: unknown };
+      limits: Record<string, unknown>;
+    };
+    expect(written.work).toEqual({ used: 23, budget: null });
+    expect(written.limits).toMatchObject({ analysisTimeMs: null, suggestionWork: null });
+    expect(schema(written)).toBe(true);
+    expect(schema({ ...written, work: { used: 23, budget: 0 } })).toBe(false);
+    expect(schema({ ...written, limits: { ...written.limits, maxParameters: null } })).toBe(false);
+  });
+
   test.each(
     readdirSync(new URL('../../../examples/', import.meta.url), { withFileTypes: true })
       .filter((entry) => entry.isDirectory())

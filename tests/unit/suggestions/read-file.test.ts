@@ -34,6 +34,20 @@ describe('readSuggestionsFile', () => {
     expect(readSuggestionsFile(stored(), file.matrixHash)).toEqual(file);
   });
 
+  test('reads back a file made without a time or work limit', () => {
+    const unlimited = createSuggestionsFile(
+      suggestCases({
+        model: golden,
+        cases: goldenRows('000', '111'),
+        limits: { analysisTimeMs: null, suggestionWork: null },
+      }),
+      '1.2.3',
+    );
+    const text = formatSuggestions(unlimited);
+    expect(text).toContain('"budget": null');
+    expect(readSuggestionsFile(JSON.parse(text), unlimited.matrixHash)).toEqual(unlimited);
+  });
+
   test('rejects a file for another matrix', () => {
     expect(paths(stored(), '0'.repeat(64))).toEqual(['/matrixHash']);
   });

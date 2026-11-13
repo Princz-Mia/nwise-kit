@@ -5,6 +5,7 @@ import {
   DEFAULT_LIMITS,
   LIMIT_HELP,
   LIMIT_NAMES,
+  NULLABLE_LIMITS,
   resolveLimits,
 } from '../../../src/model/limits.js';
 
@@ -22,8 +23,10 @@ function problems(overrides: unknown): [string, string][] {
   throw new Error('expected resolveLimits to throw');
 }
 
+const sized = LIMIT_NAMES.filter((name) => !NULLABLE_LIMITS.includes(name));
+
 describe('the limits', () => {
-  test('name every bound once', () => {
+  test('name every bound once, with the two that may be switched off last', () => {
     expect(LIMIT_NAMES).toEqual([
       'maxParameters',
       'maxConstraintDepth',
@@ -37,6 +40,7 @@ describe('the limits', () => {
       'suggestionWork',
     ]);
     expect(LIMIT_NAMES).toEqual(Object.keys(DEFAULT_LIMITS));
+    expect(NULLABLE_LIMITS).toEqual(['analysisTimeMs', 'suggestionWork']);
   });
 
   test('keep the former fixed bounds on groups and cells as defaults', () => {
@@ -61,11 +65,29 @@ describe('resolveLimits', () => {
     expect(resolveLimits({ maxParameters: undefined } as never)).toEqual(DEFAULT_LIMITS);
   });
 
+  test('accepts null, for no limit, on time and work', () => {
+    const unlimited = resolveLimits({ analysisTimeMs: null, suggestionWork: null });
+    expect(unlimited).toEqual({ ...DEFAULT_LIMITS, analysisTimeMs: null, suggestionWork: null });
+    expect(Object.keys(unlimited)).toEqual(LIMIT_NAMES);
+  });
+
+  test.each(sized)('rejects null for %s', (name) => {
+    expect(problems({ [name]: null })).toEqual([
+      [
+        'INVALID_LIMIT',
+        `Limit "${name}" must be a positive integer; only analysisTimeMs and suggestionWork may be null`,
+      ],
+    ]);
+  });
+
   test.each([0, -1, 1.5, 2 ** 53, Number.NaN, Infinity, '5', true])(
     'rejects %j as a limit',
     (value) => {
       expect(problems({ maxParameters: value })).toEqual([
         ['INVALID_LIMIT', 'Limit "maxParameters" must be a positive integer'],
+      ]);
+      expect(problems({ analysisTimeMs: value })).toEqual([
+        ['INVALID_LIMIT', 'Limit "analysisTimeMs" must be a positive integer or null'],
       ]);
     },
   );
@@ -88,7 +110,7 @@ describe('resolveLimits', () => {
 
   test('reports every bad limit at once', () => {
     expect(
-      problems({ maxInteractions: 0, maxParameterGroups: 0.5, bogus: 1 }).map(([code]) => code),
+      problems({ maxInteractions: null, maxConstraintDepth: 0, bogus: 1 }).map(([code]) => code),
     ).toEqual(['INVALID_LIMIT', 'INVALID_LIMIT', 'UNKNOWN_LIMIT']);
   });
 });

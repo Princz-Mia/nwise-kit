@@ -375,6 +375,38 @@ describe('analyzeMatrix limits', () => {
     );
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
     expect(error.diagnostics[0]?.code).toBe('ANALYSIS_TIME_EXCEEDED');
+    expect(error.message).toBe('Enumeration did not finish within 50 ms');
+    expect(error.diagnostics[0]?.hint).toBe(
+      'Reduce the model, or raise analysisTimeMs; null means no time limit.',
+    );
+  });
+
+  test('runs to the end, without reading the clock, when there is no time limit', () => {
+    // Ten three-valued parameters: enough work for many looks at a clock that has run out.
+    const parameters = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [`p${String(i)}`, [0, 1, 2]]),
+    );
+    const model = { schemaVersion: 1, id: 'ten', strength: 2, parameters };
+    let reads = 0;
+    const late = (): number => {
+      reads++;
+      return reads * 1e9;
+    };
+    expect(
+      rejection(() => analyzeInputs(prepareInputs(model, []), { now: late })).diagnostics[0]?.code,
+    ).toBe('ANALYSIS_TIME_EXCEEDED');
+    expect(reads).toBe(2);
+    reads = 0;
+    const analysis = analyzeInputs(prepareInputs(model, [], { analysisTimeMs: null }), {
+      now: late,
+    });
+    expect(analysis.universe).toEqual({
+      rawConfigurations: 59_049,
+      validConfigurations: 59_049,
+      interactions: 405,
+    });
+    expect(analysis.limits.analysisTimeMs).toBeNull();
+    expect(reads).toBe(0);
   });
 
   test('rejects invalid rows before analysing', () => {

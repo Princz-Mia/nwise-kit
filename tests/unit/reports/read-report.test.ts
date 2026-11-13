@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
+import { DEFAULT_LIMITS, LIMIT_NAMES, NULLABLE_LIMITS } from '../../../src/model/limits.js';
+import type { ReadReportOptions } from '../../../src/reports/read-report.js';
 import { readReport } from '../../../src/reports/read-report.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import type { StaticReport } from '../../../src/reports/report.js';
@@ -27,9 +29,9 @@ function at<T>(items: T[], index: number): T {
   return item;
 }
 
-function rejection(input: unknown): NwiseKitError {
+function rejection(input: unknown, options?: ReadReportOptions): NwiseKitError {
   try {
-    readReport(input);
+    readReport(input, options);
   } catch (error) {
     if (error instanceof NwiseKitError) {
       return error;
@@ -39,8 +41,8 @@ function rejection(input: unknown): NwiseKitError {
   throw new Error('expected readReport to throw');
 }
 
-function issues(input: unknown): [string, string | undefined][] {
-  const error = rejection(input);
+function issues(input: unknown, options?: ReadReportOptions): [string, string | undefined][] {
+  const error = rejection(input, options);
   expect(error.code).toBe('INVALID_REPORT');
   return error.diagnostics.map((d) => [d.code, d.path]);
 }
@@ -194,6 +196,48 @@ describe('readReport', () => {
     expect(readReport(text, { maxLimits: allowed }).limits.maxRawConfigurations).toBe(5_000_000);
   });
 
+  test('reads a report made without a time or work limit only when the reader allows none', () => {
+    const limits = { analysisTimeMs: null, suggestionWork: null };
+    const unlimited = createStaticReport({
+      model: golden,
+      matrix: { schemaVersion: 1, modelId: 'golden', cases: goldenRows('000', '111') },
+      limits,
+      toolVersion: '1.2.3',
+    });
+    const text = JSON.parse(formatReport(unlimited)) as unknown;
+    const error = rejection(text);
+    expect(error.diagnostics.map((d) => [d.code, d.path, d.message])).toEqual([
+      [
+        'LIMIT_TOO_HIGH',
+        '/limits/analysisTimeMs',
+        'The report asks for analysisTimeMs without a limit; this reader allows 30000',
+      ],
+      [
+        'LIMIT_TOO_HIGH',
+        '/limits/suggestionWork',
+        'The report asks for suggestionWork without a limit; this reader allows 20000000',
+      ],
+    ]);
+    expect(error.diagnostics.map((d) => d.hint)).toEqual([
+      'No number allows a report made without this limit. Read it with maxLimits { analysisTimeMs: null } only if you trust the report.',
+      'No number allows a report made without this limit. Read it with maxLimits { suggestionWork: null } only if you trust the report.',
+    ]);
+    // The highest number there is does not allow it either, and null for one limit allows that one.
+    const highest = Number.MAX_SAFE_INTEGER;
+    expect(
+      rejection(text, { maxLimits: { analysisTimeMs: highest, suggestionWork: highest } })
+        .diagnostics[0]?.message,
+    ).toBe(
+      `The report asks for analysisTimeMs without a limit; this reader allows ${String(highest)}`,
+    );
+    expect(issues(text, { maxLimits: { analysisTimeMs: null } })).toEqual([
+      ['LIMIT_TOO_HIGH', '/limits/suggestionWork'],
+    ]);
+    expect(readReport(text, { maxLimits: limits })).toEqual(unlimited);
+    // A reader without a time limit also reads a report that had one.
+    expect(readReport(stored(), { maxLimits: limits })).toEqual(report);
+  });
+
   test('refuses a report that asks for more parameter groups or cells than the reader', () => {
     const edited = stored();
     edited.limits.maxParameterGroups = 2 ** 17 + 1;
@@ -202,6 +246,46 @@ describe('readReport', () => {
       ['LIMIT_TOO_HIGH', '/limits/maxParameterGroups'],
       ['LIMIT_TOO_HIGH', '/limits/maxInteractionCells'],
     ]);
+  });
+
+  test('says to raise the ceiling for a stored limit that is a number', () => {
+    const edited = stored();
+    edited.limits.analysisTimeMs = 30_001;
+    expect(rejection(edited).diagnostics).toMatchObject([
+      {
+        message: 'The report asks for analysisTimeMs 30001; this reader allows 30000',
+        hint: 'Recomputing would use more resources than allowed. Raise maxLimits when reading only if you trust the report.',
+      },
+    ]);
+  });
+
+  test.each(LIMIT_NAMES.filter((name) => !NULLABLE_LIMITS.includes(name)))(
+    'refuses null as the ceiling on %s instead of reading without one',
+    (name) => {
+      const edited = stored();
+      // One more than the default ceiling, which every limit accepts as a value.
+      edited.limits[name] = (DEFAULT_LIMITS[name] ?? 0) + 1;
+      expect(issues(edited)).toEqual([['LIMIT_TOO_HIGH', `/limits/${name}`]]);
+      // The types do not allow null here, but a caller in plain JavaScript can pass it.
+      const error = rejection(edited, { maxLimits: { [name]: null } });
+      expect(error.code).toBe('INVALID_LIMITS');
+      expect(error.diagnostics.map((d) => d.message)).toEqual([
+        `Limit "${name}" must be a positive integer; only analysisTimeMs and suggestionWork may be null`,
+      ]);
+    },
+  );
+
+  test('checks the ceiling like any limits, whatever the report holds', () => {
+    const misspelt = rejection(stored(), { maxLimits: { maxRawConfiguration: 5 } as never });
+    expect(misspelt.code).toBe('INVALID_LIMITS');
+    expect(misspelt.diagnostics[0]).toMatchObject({
+      code: 'UNKNOWN_LIMIT',
+      message: 'Unknown limit "maxRawConfiguration"',
+    });
+    expect(rejection(stored(), { maxLimits: { maxInteractions: 1.5 } }).code).toBe(
+      'INVALID_LIMITS',
+    );
+    expect(rejection({}, { maxLimits: { analysisTimeMs: 0 } }).code).toBe('INVALID_LIMITS');
   });
 
   test('stops as incomplete when the embedded limits are too low to recompute', () => {
