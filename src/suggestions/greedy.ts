@@ -377,7 +377,7 @@ export function requireExactKeys(count: number, ceiling: number): void {
           code: 'SEARCH_TOO_LARGE',
           severity: 'error',
           message: `Configurations times parameter groups must stay below ${String(Number.MAX_SAFE_INTEGER)}`,
-          hint: 'Lower maxValidConfigurations, or lower the strength or remove parameters.',
+          hint: 'Lower maxValidConfigurations or maxParameterGroups.',
         },
       ],
     );

@@ -1,16 +1,94 @@
 import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
-import { DEFAULT_LIMITS, resolveLimits } from '../../../src/model/limits.js';
+import type { Limits } from '../../../src/model/limits.js';
+import {
+  DEFAULT_LIMITS,
+  LIMIT_HELP,
+  LIMIT_NAMES,
+  resolveLimits,
+} from '../../../src/model/limits.js';
+
+/** The diagnostics of the refusal, as code and message. */
+function problems(overrides: unknown): [string, string][] {
+  try {
+    resolveLimits(overrides as Partial<Limits>);
+  } catch (error) {
+    if (error instanceof NwiseKitError) {
+      expect(error.code).toBe('INVALID_LIMITS');
+      return error.diagnostics.map((d) => [d.code, d.message]);
+    }
+    throw error;
+  }
+  throw new Error('expected resolveLimits to throw');
+}
+
+describe('the limits', () => {
+  test('name every bound once', () => {
+    expect(LIMIT_NAMES).toEqual([
+      'maxParameters',
+      'maxConstraintDepth',
+      'maxConstraintNodes',
+      'maxRawConfigurations',
+      'maxValidConfigurations',
+      'maxParameterGroups',
+      'maxInteractionCells',
+      'maxInteractions',
+      'analysisTimeMs',
+      'suggestionWork',
+    ]);
+    expect(LIMIT_NAMES).toEqual(Object.keys(DEFAULT_LIMITS));
+  });
+
+  test('keep the former fixed bounds on groups and cells as defaults', () => {
+    expect(DEFAULT_LIMITS.maxParameterGroups).toBe(2 ** 17);
+    expect(DEFAULT_LIMITS.maxInteractionCells).toBe(2 ** 26);
+    expect(Object.isFrozen(DEFAULT_LIMITS)).toBe(true);
+  });
+
+  test('have one line of help each', () => {
+    expect(Object.keys(LIMIT_HELP)).toEqual(LIMIT_NAMES);
+    for (const name of LIMIT_NAMES) {
+      expect(LIMIT_HELP[name]).toMatch(/^[A-Z][^\n]{10,70}[^.\s]$/);
+    }
+  });
+});
 
 describe('resolveLimits', () => {
   test('applies overrides on top of the defaults', () => {
+    expect(resolveLimits()).toEqual(DEFAULT_LIMITS);
     expect(resolveLimits({ maxParameters: 5 })).toEqual({ ...DEFAULT_LIMITS, maxParameters: 5 });
+    // A key set to undefined, as plain JavaScript may pass it, keeps the default.
+    expect(resolveLimits({ maxParameters: undefined } as never)).toEqual(DEFAULT_LIMITS);
   });
 
-  test.each([{ maxParameters: 0 }, { maxParameters: 1.5 }, { analysisTimeMs: -1 }, { bogus: 1 }])(
-    'rejects %j',
-    (overrides) => {
-      expect(() => resolveLimits(overrides as never)).toThrow(NwiseKitError);
+  test.each([0, -1, 1.5, 2 ** 53, Number.NaN, Infinity, '5', true])(
+    'rejects %j as a limit',
+    (value) => {
+      expect(problems({ maxParameters: value })).toEqual([
+        ['INVALID_LIMIT', 'Limit "maxParameters" must be a positive integer'],
+      ]);
     },
   );
+
+  test('rejects an unknown limit and lists the known ones', () => {
+    try {
+      resolveLimits({ bogus: 1 } as never);
+      expect.unreachable('an unknown limit was accepted');
+    } catch (error) {
+      expect((error as NwiseKitError).diagnostics).toEqual([
+        {
+          code: 'UNKNOWN_LIMIT',
+          severity: 'error',
+          message: 'Unknown limit "bogus"',
+          hint: `Known limits: ${LIMIT_NAMES.join(', ')}.`,
+        },
+      ]);
+    }
+  });
+
+  test('reports every bad limit at once', () => {
+    expect(
+      problems({ maxInteractions: 0, maxParameterGroups: 0.5, bogus: 1 }).map(([code]) => code),
+    ).toEqual(['INVALID_LIMIT', 'INVALID_LIMIT', 'UNKNOWN_LIMIT']);
+  });
 });
