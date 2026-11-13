@@ -75,6 +75,18 @@ describe('parseJson', () => {
   });
 
   test('rejects excessive nesting instead of overflowing the stack', () => {
-    expect(parseError('['.repeat(100_000)).message).toMatch(/nested deeper than 512 levels/);
+    expect(parseError('['.repeat(100_000)).message).toMatch(/nested deeper than 1024 levels/);
+  });
+
+  test('reads a value 1,024 levels inside the outermost one and none deeper', () => {
+    const nested = (levels: number): string => `${'['.repeat(levels)}1${']'.repeat(levels)}`;
+    let innermost = parseJson(nested(1024));
+    for (let level = 0; level < 1024; level++) {
+      innermost = (innermost as unknown[])[0];
+    }
+    expect(innermost).toBe(1);
+    expect(parseError(nested(1025)).message).toBe(
+      'Values are nested deeper than 1024 levels at line 1, column 1026',
+    );
   });
 });

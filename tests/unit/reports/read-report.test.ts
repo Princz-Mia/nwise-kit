@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
-import { DEFAULT_LIMITS, LIMIT_NAMES, NULLABLE_LIMITS } from '../../../src/model/limits.js';
+import { parseJson } from '../../../src/model/json.js';
+import {
+  DEEPEST_CONSTRAINT,
+  DEFAULT_LIMITS,
+  LIMIT_NAMES,
+  NULLABLE_LIMITS,
+} from '../../../src/model/limits.js';
 import type { ReadReportOptions } from '../../../src/reports/read-report.js';
 import { readReport } from '../../../src/reports/read-report.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
@@ -286,6 +292,26 @@ describe('readReport', () => {
       'INVALID_LIMITS',
     );
     expect(rejection({}, { maxLimits: { analysisTimeMs: 0 } }).code).toBe('INVALID_LIMITS');
+  });
+
+  test('reads back a report whose model has a constraint at the deepest nesting allowed', () => {
+    // Each `and` is an object holding an array: two levels of JSON for each one of the rule.
+    let rule: unknown = { eq: ['A', 1] };
+    for (let depth = 1; depth < DEEPEST_CONSTRAINT; depth++) {
+      rule = { and: [{ eq: ['B', 1] }, rule] };
+    }
+    const limits = { maxConstraintDepth: DEEPEST_CONSTRAINT };
+    const deep = createStaticReport({
+      model: { ...golden, constraints: [{ id: 'deep', rule }] },
+      matrix: { schemaVersion: 1, modelId: 'golden', cases: goldenRows('110', '111') },
+      limits,
+      toolVersion: '1.2.3',
+    });
+    expect(deep.universe).toMatchObject({ rawConfigurations: 8, validConfigurations: 2 });
+    const text = formatReport(deep);
+    const read = readReport(parseJson(text), { maxLimits: limits });
+    // Compared as text: the comparison of the values themselves would nest as deep.
+    expect(formatReport(read) === text).toBe(true);
   });
 
   test('stops as incomplete when the embedded limits are too low to recompute', () => {
