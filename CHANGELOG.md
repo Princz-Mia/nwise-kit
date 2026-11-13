@@ -165,6 +165,15 @@ it is released.
   with is refused like the model itself would be, with `LIMIT_EXCEEDED` or
   `ANALYSIS_INCOMPLETE`, exit code 3 from `check`, `report` and
   `suggest --run`, which read under the default limits.
+- When reading a report stops at a limit, the error also has a
+  `REPORT_LIMITS_HIGHER` diagnostic for each limit the report was produced
+  with that is higher than the reader's, with that value in the message.
+  It is a note and has no `limit` field: what a report records of itself
+  is not checked and may be far more than its model needs, so only the
+  counts the reader took say how far to raise a limit. The limits of a
+  search, `maxValidConfigurations` and `suggestionWork`, are left out,
+  because reading does not search. An error that no limit resolves, such
+  as running out of memory, gets none.
 - The limits in a report must be an object with every limit, each a value
   that limit may have. Anything else is `INVALID_REPORT` with a path under
   `/limits` and the hint to regenerate the report. `null` or a number

@@ -57,7 +57,18 @@ const EMBEDDED_ERRORS: readonly ErrorCode[] = [
   'INVALID_EVIDENCE',
 ];
 
+/** The errors of a recomputation that stopped at a limit. */
+const LIMIT_STOPS: readonly ErrorCode[] = ['LIMIT_EXCEEDED', 'ANALYSIS_INCOMPLETE'];
+
+/** The limits a recomputation can stop at: it keeps no configurations and runs no search. */
+const READ_LIMITS = LIMIT_NAMES.filter(
+  (name) => name !== 'maxValidConfigurations' && name !== 'suggestionWork',
+);
+
 const REGENERATE = 'Regenerate the report with this version.';
+
+const UNCHECKED =
+  'This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.';
 
 export interface ReadReportOptions {
   /**
@@ -119,7 +130,7 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
   }
   const stored = inOrder(input['limits'] as Limits);
 
-  const fresh = recompute(input, limits);
+  const fresh = recompute(input, limits, stored);
   // Compared value by value: the lists can be too long to write out as text twice.
   const mismatches: Diagnostic[] = DERIVED_KEYS.filter(
     (key) => !sameJson(input[key], (fresh as unknown as Record<string, unknown>)[key]),
@@ -199,15 +210,59 @@ function inOrder(limits: Limits): Limits {
 }
 
 /** Recomputes a report from the inputs it embeds, under the limits of the reader. */
-function recompute(input: Record<string, unknown>, limits: Limits): Report {
-  const { model } = within('/model', () => prepareModel(input['model'], limits));
-  const cases = within('/matrix', () => prepareMatrix(model, input['matrix']));
-  const inputs = { model, cases, limits };
-  const toolVersion = input['toolVersion'] as string;
-  if (input['kind'] === 'runtime') {
-    return within('/evidence', () => runtimeReportFor(inputs, input['evidence'], toolVersion));
+function recompute(input: Record<string, unknown>, limits: Limits, stored: Limits): Report {
+  try {
+    const { model } = within('/model', () => prepareModel(input['model'], limits));
+    const cases = within('/matrix', () => prepareMatrix(model, input['matrix']));
+    const inputs = { model, cases, limits };
+    const toolVersion = input['toolVersion'] as string;
+    if (input['kind'] === 'runtime') {
+      return within('/evidence', () => runtimeReportFor(inputs, input['evidence'], toolVersion));
+    }
+    return within('/model', () => staticReportFor(inputs, toolVersion));
+  } catch (error) {
+    if (error instanceof NwiseKitError) {
+      throw withHigherLimits(error, stored, limits);
+    }
+    throw error;
   }
-  return within('/model', () => staticReportFor(inputs, toolVersion));
+}
+
+/**
+ * A stop at a limit, with a diagnostic for each limit the report was
+ * produced under that is higher than the reader's. Those have no `limit`
+ * field: what a report records of itself is not a value known to be
+ * enough, and is not to be taken for one. An error that names no limit is
+ * one that no limit resolves, and stays as it is.
+ */
+function withHigherLimits(error: NwiseKitError, stored: Limits, limits: Limits): NwiseKitError {
+  if (!LIMIT_STOPS.includes(error.code) || !error.diagnostics.some((d) => d.limit !== undefined)) {
+    return error;
+  }
+  const higher = READ_LIMITS.flatMap((name) => higherLimit(name, stored[name], limits[name]));
+  return new NwiseKitError(error.code, error.message, [...error.diagnostics, ...higher]);
+}
+
+/** The note that a report records a higher limit than it is read under; null is no limit. */
+function higherLimit(
+  name: keyof Limits,
+  stored: number | null,
+  reader: number | null,
+): Diagnostic[] {
+  if (reader === null || (stored !== null && stored <= reader)) {
+    return [];
+  }
+  const produced =
+    stored === null ? `without a limit on ${name}` : `with ${name} ${String(stored)}`;
+  return [
+    {
+      code: 'REPORT_LIMITS_HIGHER',
+      severity: 'error',
+      message: `The report was produced ${produced}; it is being read with ${String(reader)}`,
+      path: `/limits/${name}`,
+      hint: UNCHECKED,
+    },
+  ];
 }
 
 /**

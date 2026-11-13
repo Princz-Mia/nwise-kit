@@ -26,6 +26,15 @@ const wide = {
   ),
 };
 
+/** The limits a read can stop at; the two of a search are not among them. */
+const READ_LIMITS = LIMIT_NAMES.filter(
+  (name) => name !== 'maxValidConfigurations' && name !== 'suggestionWork',
+);
+
+/** The hint on what a report records of its own limits. */
+const UNCHECKED =
+  'This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.';
+
 type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
 
 /** A fresh, mutable copy of the report as it would be read from disk. */
@@ -358,9 +367,49 @@ describe('readReport', () => {
         hint: 'Raise maxParameters to at least 22, or remove parameters.',
         limit: { name: 'maxParameters', needed: 22 },
       },
+      {
+        code: 'REPORT_LIMITS_HIGHER',
+        severity: 'error',
+        message: 'The report was produced with maxParameters 30; it is being read with 20',
+        path: '/limits/maxParameters',
+        hint: UNCHECKED,
+      },
     ]);
     // What the model needs is enough; the reader does not have to match the report.
     expect(readReport(text, { limits: { maxParameters: 22 } })).toEqual(made);
+  });
+
+  test('gives what a report records of its limits as a note, never as a value to raise to', () => {
+    const forged = JSON.parse(
+      formatReport(
+        createStaticReport({
+          model: wide,
+          matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
+          limits: { maxParameters: 22 },
+          toolVersion: '1.2.3',
+        }),
+      ),
+    ) as Mutable<StaticReport>;
+    const sizes = READ_LIMITS.filter((name) => name !== 'analysisTimeMs');
+    Object.assign(forged.limits, {
+      ...Object.fromEntries(sizes.map((name) => [name, Number.MAX_SAFE_INTEGER])),
+      maxConstraintDepth: DEEPEST_CONSTRAINT,
+      analysisTimeMs: null,
+    });
+    const error = rejection(forged);
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['TOO_MANY_PARAMETERS', '/model/parameters'],
+      ...READ_LIMITS.map((name) => ['REPORT_LIMITS_HIGHER', `/limits/${name}`]),
+    ]);
+    // Only the count that was taken says how far to raise a limit.
+    expect(error.diagnostics.flatMap((d) => (d.limit === undefined ? [] : [d.limit]))).toEqual([
+      { name: 'maxParameters', needed: 22 },
+    ]);
+    expect(new Set(error.diagnostics.slice(1).map((d) => d.hint))).toEqual(new Set([UNCHECKED]));
+    expect(error.diagnostics.at(-1)?.message).toBe(
+      'The report was produced without a limit on analysisTimeMs; it is being read with 30000',
+    );
   });
 
   test('stops as incomplete when a limit of the reader runs out part-way', () => {
@@ -373,8 +422,38 @@ describe('readReport', () => {
     const text = JSON.parse(formatReport(made)) as unknown;
     const error = rejection(text, { limits: { maxInteractions: 10 } });
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    // Reading keeps no configurations and runs no search, so their limits are not named.
     expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
       ['INTERACTIONS_EXCEEDED', undefined, { name: 'maxInteractions', needed: 12 }],
+      ['REPORT_LIMITS_HIGHER', '/limits/maxInteractions', undefined],
+      ['REPORT_LIMITS_HIGHER', '/limits/analysisTimeMs', undefined],
+    ]);
+    expect(error.diagnostics[1]).toMatchObject({
+      message: 'The report was produced with maxInteractions 500000; it is being read with 10',
+      hint: UNCHECKED,
+    });
+    expect(error.diagnostics[2]).toMatchObject({
+      message:
+        'The report was produced without a limit on analysisTimeMs; it is being read with 30000',
+      hint: UNCHECKED,
+    });
+    // A reader without a time limit has nothing higher to be told of there.
+    const untimed = rejection(text, { limits: { maxInteractions: 10, analysisTimeMs: null } });
+    expect(untimed.diagnostics.map((d) => d.path)).toEqual([undefined, '/limits/maxInteractions']);
+  });
+
+  test('says nothing of the recorded limits when no limit would let the report be read', () => {
+    const crafted = stored();
+    crafted.model.parameters = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [`p${String(i)}`, [0, 1]]),
+    );
+    crafted.model.constraints = [];
+    crafted.matrix.cases = [];
+    Object.assign(crafted.limits, { maxParameters: 64, maxRawConfigurations: 2 ** 53 - 1 });
+    const error = rejection(crafted, { limits: { maxParameters: 60 } });
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
+      ['RAW_CONFIGURATIONS_UNCOUNTABLE', '/model/parameters', undefined],
     ]);
   });
 
@@ -384,6 +463,7 @@ describe('readReport', () => {
     expect(error.code).toBe('LIMIT_EXCEEDED');
     expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
       ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
+      ['REPORT_LIMITS_HIGHER', '/limits/maxConstraintDepth'],
     ]);
     // A report that is also malformed is invalid, and its limits are beside the point.
     const broken = stored();
@@ -396,6 +476,7 @@ describe('readReport', () => {
     const fewGroups = rejection(stored(), { limits: { maxParameterGroups: 5 } });
     expect(fewGroups.diagnostics.map((d) => [d.code, d.path])).toEqual([
       ['PARAMETER_GROUPS_EXCEEDED', undefined],
+      ['REPORT_LIMITS_HIGHER', '/limits/maxParameterGroups'],
     ]);
   });
 

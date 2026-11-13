@@ -116,6 +116,7 @@ describe('runtime reports', () => {
     expect(error.code).toBe('LIMIT_EXCEEDED');
     expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
       ['RAW_CONFIGURATIONS_EXCEEDED', '/model/parameters'],
+      ['REPORT_LIMITS_HIGHER', '/limits/maxRawConfigurations'],
     ]);
   });
 

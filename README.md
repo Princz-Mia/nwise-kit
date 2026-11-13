@@ -257,7 +257,8 @@ and are not held to it.
 read, under the default limits and not under the limits the report
 records. A report made with raised limits reads like any other when its
 model fits the defaults. When the model needed the raise, reading stops
-with exit code 3 like the analysis of that model would. In the library,
+with exit code 3 like the analysis of that model would, and the error also
+says which limits the report was produced with. In the library,
 `readReport` takes the `limits` to read under.
 
 Running out of memory is exit code 3 as well: the error names what did not
@@ -436,7 +437,11 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   read it with: the defaults on the command line, and the `limits` option
   of `readReport` in the library. The limits a report records only say how
   it was produced. They are checked for their form and never applied, so a
-  report cannot ask for more work than you allow.
+  report cannot ask for more work than you allow. When reading stops at a
+  limit, the error repeats what the report records as a note. Those values
+  are the report's own and are not checked: raise a limit as far as the
+  counts in the error say, and go by the report's record only for a report
+  you trust.
 - Reading a report someone else wrote is bounded by three things. Its
   size: no JSON text can pass about 512 MB, and the command line stops
   reading a file once its text and the values parsed from it are counted

@@ -134,7 +134,9 @@ describe('nwise-kit check', () => {
       stderr:
         `nwise-kit: LIMIT_EXCEEDED: ${report}: The model is larger than the limits allow\n` +
         '  error TOO_MANY_PARAMETERS: /model/parameters: The model has 22 parameters; the limit is 20\n' +
-        '    hint: Raise maxParameters to at least 22, or remove parameters.\n',
+        '    hint: Raise maxParameters to at least 22, or remove parameters.\n' +
+        '  error REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 22; it is being read with 20\n' +
+        '    hint: This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.\n',
     });
   });
 
