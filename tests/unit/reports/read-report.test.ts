@@ -615,6 +615,22 @@ describe('readReport', () => {
   test.each([
     [null, 'null'],
     [5, 'a number'],
+    ['high', 'a string'],
+    [[], 'an array'],
+  ])(
+    'refuses %j as the limits of the reader instead of reading under the defaults',
+    (limits, was) => {
+      const error = rejection(stored(), { limits: limits as never });
+      expect(error.code).toBe('INVALID_LIMITS');
+      expect(error.diagnostics).toMatchObject([
+        { code: 'INVALID_TYPE', message: `Limits must be an object, not ${was}` },
+      ]);
+    },
+  );
+
+  test.each([
+    [null, 'null'],
+    [5, 'a number'],
     [[], 'an array'],
   ])('refuses %j as its options', (options, was) => {
     const error = rejection(stored(), options as never);

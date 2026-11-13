@@ -184,3 +184,7 @@ it is released.
   not have produced it. When the read is refused before any work for such
   a count, the report is rejected then, instead of after the reader has
   raised a limit and recomputed it.
+- Limits that are not an object, such as `limits: null` or a number, are
+  refused with `INVALID_LIMITS` wherever limits are taken. `null` used to
+  end in a `TypeError`, and a number or an empty array was read as no
+  limits.

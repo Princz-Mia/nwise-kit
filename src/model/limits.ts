@@ -1,5 +1,6 @@
 import { NwiseKitError } from '../errors.js';
 import type { Diagnostic } from '../errors.js';
+import { describe, isRecord } from './shape.js';
 
 /** Resource bounds applied to every analysis. Exceeding one never yields an approximate result. */
 export interface Limits {
@@ -67,8 +68,20 @@ export const LIMIT_HELP: Readonly<Record<keyof Limits, string>> = Object.freeze(
 /**
  * Applies overrides to the defaults. Each limit must be a positive safe
  * integer; the limits on time and work may also be null, for no limit.
+ * The overrides themselves must be an object: anything else is refused
+ * rather than read as no overrides.
  */
 export function resolveLimits(overrides: Partial<Limits> = {}): Limits {
+  if (!isRecord(overrides)) {
+    throw new NwiseKitError('INVALID_LIMITS', 'Invalid resource limits', [
+      {
+        code: 'INVALID_TYPE',
+        severity: 'error',
+        message: `Limits must be an object, not ${describe(overrides)}`,
+        hint: 'Pass an object such as { maxRawConfigurations: 5000000 }, or leave the limits out for the defaults.',
+      },
+    ]);
+  }
   const diagnostics: Diagnostic[] = [];
   const resolved: Record<string, number | null> = { ...DEFAULT_LIMITS };
   for (const key of Object.keys(overrides)) {
