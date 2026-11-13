@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { analyzeInputs, analyzeMatrix } from '../../../src/coverage/analyze.js';
 import { prepareInputs } from '../../../src/coverage/inputs.js';
+import { buildUniverse } from '../../../src/coverage/universe.js';
 import { NwiseKitError } from '../../../src/errors.js';
+import { DEFAULT_LIMITS } from '../../../src/model/limits.js';
+import type { Model } from '../../../src/model/types.js';
 import { suggestCases } from '../../../src/suggestions/greedy.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
 
@@ -348,6 +351,35 @@ describe('analyzeMatrix limits', () => {
         hint: 'That is beyond exact enumeration at any limit; remove parameters or values.',
       },
     ]);
+    // A search is told the same and no more: valid configurations are not counted past that.
+    const search = rejection(() =>
+      suggestCases({ model: uniform(60, 2, 2), cases: [], limits: { maxParameters: 60 } }),
+    );
+    expect(search.diagnostics.map((d) => d.code)).toEqual(['RAW_CONFIGURATIONS_UNCOUNTABLE']);
+  });
+
+  test('counts raw configurations exactly up to the largest safe integer', () => {
+    /** The diagnostics for a model without constraints whose domains have these sizes. */
+    const refusedOn = (...sizes: number[]): unknown[] => {
+      const model = {
+        strength: 1,
+        constraints: [],
+        parameters: sizes.map((length) => ({ values: { length } })),
+      } as unknown as Model;
+      return rejection(() => buildUniverse(model, DEFAULT_LIMITS)).diagnostics.map((d) => [
+        d.code,
+        d.limit,
+      ]);
+    };
+    // 6361 x 69431 x 20394401 is 2^53 - 1, the last product that is exact.
+    expect(refusedOn(6361, 69_431, 20_394_401)).toEqual([
+      [
+        'RAW_CONFIGURATIONS_EXCEEDED',
+        { name: 'maxRawConfigurations', needed: Number.MAX_SAFE_INTEGER },
+      ],
+      ['INTERACTIONS_EXCEEDED', { name: 'maxInteractions', needed: 20_470_193 }],
+    ]);
+    expect(refusedOn(2 ** 26, 2 ** 27)).toEqual([['RAW_CONFIGURATIONS_UNCOUNTABLE', undefined]]);
   });
 
   test('leaves out the limits that could be raised when a count is beyond any limit', () => {
@@ -366,6 +398,62 @@ describe('analyzeMatrix limits', () => {
     ]);
     expect(cells.diagnostics[0]?.message).toBe(
       'The parameter groups have more than 9007199254740991 value combinations',
+    );
+  });
+
+  test('counts groups exactly up to the largest safe integer', () => {
+    // Every set of one or more of 53 parameters: 2^53 - 1 of them, one combination each.
+    const most = rejection(() =>
+      analyzeMatrix({ model: uniform(53, 1, 53), cases: [], limits: { maxParameters: 53 } }),
+    );
+    expect(most.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      [
+        'PARAMETER_GROUPS_EXCEEDED',
+        { name: 'maxParameterGroups', needed: Number.MAX_SAFE_INTEGER },
+      ],
+      [
+        'INTERACTION_CELLS_EXCEEDED',
+        { name: 'maxInteractionCells', needed: Number.MAX_SAFE_INTEGER },
+      ],
+    ]);
+    const more = rejection(() =>
+      analyzeMatrix({ model: uniform(54, 1, 54), cases: [], limits: { maxParameters: 54 } }),
+    );
+    expect(more.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['PARAMETER_GROUPS_EXCEEDED', undefined],
+      ['INTERACTION_CELLS_EXCEEDED', undefined],
+    ]);
+  });
+
+  test('names no limit to raise for groups or value combinations past exact counting', () => {
+    // Half of the 2^60 parameter sets; each has one value combination.
+    const groups = rejection(() =>
+      analyzeMatrix({ model: uniform(60, 1, 30), cases: [], limits: { maxParameters: 60 } }),
+    );
+    expect(groups.diagnostics).toEqual([
+      {
+        code: 'PARAMETER_GROUPS_EXCEEDED',
+        severity: 'error',
+        message:
+          'Strength 30 over 60 parameters needs more than 9007199254740991 parameter groups',
+        hint: 'No limit can be raised that far; lower the strength or remove parameters.',
+      },
+      {
+        code: 'INTERACTION_CELLS_EXCEEDED',
+        severity: 'error',
+        message: 'The parameter groups have more than 9007199254740991 value combinations',
+        hint: 'No limit can be raised that far; lower the strength or reduce parameters or values; each combination takes about 3 bytes of memory.',
+      },
+    ]);
+    // Four parameters of 10,000 values: 15 groups, and 10^16 combinations of all four.
+    const cells = rejection(() => analyzeMatrix({ model: uniform(4, 10_000, 4), cases: [] }));
+    expect(cells.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['RAW_CONFIGURATIONS_UNCOUNTABLE', undefined],
+      ['INTERACTION_CELLS_EXCEEDED', undefined],
+      ['INTERACTIONS_EXCEEDED', undefined],
+    ]);
+    expect(cells.diagnostics[2]?.message).toBe(
+      'The model has more than 9007199254740991 valid interactions',
     );
   });
 
