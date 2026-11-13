@@ -24,9 +24,10 @@ export function measure(
   configurations: readonly (readonly number[])[],
   kept: readonly Measurement[] = [],
 ): Measurement {
+  const rows = distinct(configurations);
   const sets = universe.levels.map((level) => {
     const set = new CoverageSet(universe, level);
-    for (const configuration of configurations) {
+    for (const configuration of rows) {
       set.add(configuration);
     }
     return set;
@@ -39,4 +40,20 @@ export function measure(
     groups: top.groupMetrics(),
     missing: top.missing(listed * HEAP_BYTES_PER_INTERACTION),
   };
+}
+
+/**
+ * The configurations without repeats. A repeated row covers nothing new,
+ * so the work is bounded by the valid configurations and not by the rows.
+ */
+function distinct(configurations: readonly (readonly number[])[]): (readonly number[])[] {
+  const seen = new Set<string>();
+  return configurations.filter((configuration) => {
+    const key = configuration.join(',');
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }

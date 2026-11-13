@@ -79,3 +79,5 @@ it is released.
   keeps, such as the three of a runtime analysis, are counted together, and
   a chosen case counts for more the more parameters the model has. With the
   default limits these checks only matter where memory is scarce.
+- Repeated rows no longer multiply the work of measuring coverage: each
+  distinct configuration is measured once, however many rows repeat it.
