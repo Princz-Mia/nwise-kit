@@ -67,6 +67,15 @@ it is released.
 - Because work figures and budget stops differ, results now carry the
   algorithm id `greedy-v2`, and `readSuggestionsFile` refuses a file made
   with another id; regenerate it.
-- Memory that cannot be allocated is an error with a hint instead of a
-  `RangeError`: `ANALYSIS_INCOMPLETE` with the diagnostic `OUT_OF_MEMORY`,
-  exit code 3 on the command line.
+- Running out of memory is an error with a hint instead of a `RangeError`,
+  a machine that starts swapping or a crash: `ANALYSIS_INCOMPLETE` with the
+  diagnostic `OUT_OF_MEMORY`, exit code 3 on the command line. Tables that
+  would take more than four fifths of the machine's memory, or of its
+  container's, are refused before they are allocated. Parameter groups,
+  lists of missing interactions and chosen cases estimated at more than
+  half of Node's heap limit are refused before they are built, because a
+  full heap ends the process with exit code 134 and no error to catch; the
+  hint names `NODE_OPTIONS=--max-old-space-size`. Lists that one result
+  keeps, such as the three of a runtime analysis, are counted together, and
+  a chosen case counts for more the more parameters the model has. With the
+  default limits these checks only matter where memory is scarce.

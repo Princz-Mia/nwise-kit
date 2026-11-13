@@ -1,7 +1,10 @@
-import { allocate } from '../memory.js';
+import { allocate, requireMemory } from '../memory.js';
 
 /** Configurations per chunk: 512 KiB of ranks. */
 export const CONFIGURATIONS_PER_CHUNK = 1 << 16;
+
+/** Bytes a kept configuration takes: its rank here and the key a search orders it by. */
+const BYTES_PER_CONFIGURATION = 16;
 
 const WHAT = 'the valid configurations';
 const HINT = 'Reduce the model or lower maxValidConfigurations.';
@@ -12,7 +15,8 @@ const HINT = 'Reduce the model or lower maxValidConfigurations.';
  * parameter changes fastest). A rank is below the raw configuration count,
  * a safe integer, so a Float64Array holds it exactly: 8 bytes per
  * configuration whatever the number of parameters. Chunks are never copied
- * or resized, so at most one chunk is partly unused.
+ * or resized, so at most one chunk is partly unused. A chunk that would not
+ * fit in memory is refused with an error instead of being asked for.
  */
 export class ConfigurationStore {
   private readonly chunks: Float64Array[] = [];
@@ -24,10 +28,13 @@ export class ConfigurationStore {
   /**
    * `sizes` holds the domain size of each parameter in canonical order;
    * `rawConfigurations`, their product, is the most entries the store takes.
+   * `fixedBytes` is the memory the same run needs whatever the store holds;
+   * it counts toward the total each new chunk is checked against.
    */
   constructor(
     private readonly sizes: readonly number[],
     private readonly rawConfigurations: number,
+    private readonly fixedBytes = 0,
   ) {
     // A model with fewer raw configurations than a chunk gets one exact chunk.
     this.chunkLength = Math.min(CONFIGURATIONS_PER_CHUNK, rawConfigurations);
@@ -45,6 +52,8 @@ export class ConfigurationStore {
       throw new Error('Internal error: more configurations were kept than the model has');
     }
     if (this.used === this.current.length) {
+      const kept = (this.count + this.chunkLength) * BYTES_PER_CONFIGURATION;
+      requireMemory(this.fixedBytes + kept, WHAT, HINT);
       this.current = allocate(WHAT, HINT, () => new Float64Array(this.chunkLength));
       this.chunks.push(this.current);
       this.used = 0;

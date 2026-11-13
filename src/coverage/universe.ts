@@ -2,7 +2,7 @@ import type { CompiledConstraint } from '../constraints/compile.js';
 import { compileConstraints, satisfiesAll } from '../constraints/compile.js';
 import { NwiseKitError } from '../errors.js';
 import type { Diagnostic } from '../errors.js';
-import { allocate } from '../memory.js';
+import { allocate, requireHeap, requireMemory } from '../memory.js';
 import type { Limits } from '../model/limits.js';
 import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
@@ -20,6 +20,15 @@ export const MAX_INTERACTION_CELLS = 1 << 26;
  * and every valid configuration updates each of them.
  */
 export const MAX_PARAMETER_GROUPS = 1 << 17;
+
+/** About how much of Node's heap one parameter group takes with its tables. */
+const HEAP_BYTES_PER_GROUP = 1024;
+
+/**
+ * Bytes one interaction cell takes at most: one here, one in the coverage
+ * measured against it and one in the map a search keeps of what is missing.
+ */
+const BYTES_PER_CELL = 3;
 
 const TABLES = 'the interaction tables';
 const TABLES_HINT = 'Lower the strength, or reduce parameters or domain values.';
@@ -88,7 +97,7 @@ export interface UniverseOptions {
  * The interaction limit applies to the model strength.
  *
  * Throws instead of returning a partial universe when a limit is hit or
- * the tables cannot be allocated.
+ * the tables would not fit in memory.
  */
 export function buildUniverse(
   model: Model,
@@ -118,13 +127,19 @@ export function buildUniverse(
     );
   }
 
-  if (countGroups(n, strength, MAX_PARAMETER_GROUPS) > MAX_PARAMETER_GROUPS) {
+  const expectedGroups = countGroups(n, strength, MAX_PARAMETER_GROUPS);
+  if (expectedGroups > MAX_PARAMETER_GROUPS) {
     throw incomplete(
       'PARAMETER_GROUPS_EXCEEDED',
       `Strength ${String(strength)} over ${String(n)} parameters needs more than ${String(MAX_PARAMETER_GROUPS)} parameter groups`,
       'Lower the strength or remove parameters.',
     );
   }
+  requireHeap(
+    expectedGroups * HEAP_BYTES_PER_GROUP,
+    'the parameter groups',
+    'Lower the strength or remove parameters.',
+  );
   const levelGroups = Array.from({ length: strength }, (_, i) => buildGroups(sizes, i + 1));
   const groupCount = levelGroups.reduce((sum, groups) => sum + groups.length, 0);
   const cells = levelGroups.flat().reduce((sum, g) => sum + g.size, 0);
@@ -135,6 +150,8 @@ export function buildUniverse(
       TABLES_HINT,
     );
   }
+  const tableBytes = cells * BYTES_PER_CELL;
+  requireMemory(tableBytes, TABLES, TABLES_HINT);
   const valid = allocate(TABLES, TABLES_HINT, () =>
     levelGroups.map((groups) => groups.map((g) => new Uint8Array(g.size))),
   );
@@ -147,7 +164,8 @@ export function buildUniverse(
   const x = new Int32Array(n);
   let work = 0;
   const total = Number(raw);
-  const store = options.keepConfigurations === true ? new ConfigurationStore(sizes, total) : null;
+  const store =
+    options.keepConfigurations === true ? new ConfigurationStore(sizes, total, tableBytes) : null;
 
   for (let k = 0; k < total; k++) {
     if (++work >= CLOCK_INTERVAL) {
