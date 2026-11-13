@@ -106,3 +106,17 @@ function fitting(columns: number | undefined): number {
   const known = columns !== undefined && Number.isInteger(columns) && columns > 1;
   return (known ? columns : DEFAULT_COLUMNS) - 1;
 }
+
+/** Runs `work` with its progress shown, and tidies the terminal whether it returns or throws. */
+export function withProgress<T>(
+  io: CliIo,
+  options: ProgressOptions,
+  work: (run: RunOptions) => T,
+): T {
+  const progress = createProgress(io, options);
+  try {
+    return work(progress.run);
+  } finally {
+    progress.finish();
+  }
+}

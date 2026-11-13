@@ -1,8 +1,32 @@
-import { describe, expect, test } from 'vitest';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, test } from 'vitest';
 import type { CliIo } from '../../../src/cli/io.js';
 import { createProgress } from '../../../src/cli/progress.js';
+import { prepareInputs } from '../../../src/coverage/inputs.js';
+import { matrixHash, modelHash } from '../../../src/model/canonical.js';
+import { createRuntimeReport, formatReport } from '../../../src/reports/report.js';
 import { neutralize } from '../../../src/reports/terminal.js';
 import type { Step } from '../../../src/run.js';
+import { evidence, testEntry } from '../evidence/helpers.js';
+import type { Surroundings } from './helpers.js';
+import { runCli, runCliOn } from './helpers.js';
+
+const NAMES = Array.from({ length: 8 }, (_, i) => `p${String(i)}`);
+
+/** Eight three-valued parameters: enough work for dozens of looks at the clock. */
+const eight = {
+  schemaVersion: 1,
+  id: 'eight',
+  strength: 2,
+  parameters: Object.fromEntries(NAMES.map((name) => [name, [0, 1, 2]])),
+};
+const rows = [0, 1].map((value) => ({
+  id: `all-${String(value)}`,
+  values: Object.fromEntries(NAMES.map((name) => [name, value])),
+}));
+const matrix = { schemaVersion: 1, modelId: 'eight', cases: rows };
 
 /** Returns the cursor to the start of the line; then removes what is left of the old line. */
 const BACK = '\r';
@@ -10,6 +34,23 @@ const ERASE = '\u001b[K';
 /** Around a line: the terminal cuts it at its edge, and wraps again what comes after. */
 const NO_WRAP = '\u001b[?7l';
 const WRAP = '\u001b[?7h';
+
+let dir: string;
+let model: string;
+let cases: string;
+let out: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'nwise-kit-progress-'));
+  model = join(dir, 'model.json');
+  cases = join(dir, 'cases.json');
+  out = join(dir, 'out.json');
+  writeFileSync(model, JSON.stringify(eight));
+  writeFileSync(cases, JSON.stringify(matrix));
+});
+
+/** The stepped clocks below pass any time limit long before a run ends. */
+const NO_TIME_LIMIT = ['--limit', 'analysisTimeMs=none'];
 
 /** A clock that is `stepMs` further each time it is looked at. */
 function stepping(stepMs: number): () => number {
@@ -30,6 +71,141 @@ function drawn(write: string): string {
   expect(text).not.toBe('');
   return text;
 }
+
+/** Every command on the model, with what lets it run to its end by a clock that is stepped. */
+function commands(): Record<string, string[]> {
+  const report = join(dir, 'report.json');
+  runCli('analyze', '--model', model, '--cases', cases, '--json', report);
+  const search = ['--model', model, '--out', out, '--force', ...NO_TIME_LIMIT];
+  const read = ['--input', report, ...NO_TIME_LIMIT];
+  return {
+    analyze: ['analyze', '--model', model, '--cases', cases, ...NO_TIME_LIMIT],
+    check: ['check', ...read, '--metric', 'declared', '--min-coverage', '1'],
+    report: ['report', ...read, '--html', join(dir, 'page.html'), '--force'],
+    suggest: ['suggest', ...search],
+    generate: ['generate', ...search],
+  };
+}
+
+describe('progress on standard error', () => {
+  test('is one line drawn over itself on a terminal, removed before the result', () => {
+    const generate = ['generate', '--model', model, '--out', out, ...NO_TIME_LIMIT];
+    const quiet = runCli(...generate, '--no-progress');
+    const written = readFileSync(out, 'utf8');
+    const terminal = { stderrIsTTY: true, now: stepping(1000) };
+    const shown = runCliOn(terminal, ...generate, '--force');
+    const lines = shown.writes.map(drawn);
+    expect(lines.length).toBeGreaterThan(20);
+    // Nothing is shown in the first second.
+    expect(lines[0]).toMatch(/^nwise-kit: 1 s, enumerating 1% of 6561 configurations, \d+ valid$/);
+    expect(lines.at(-2)).toMatch(/^nwise-kit: \d.*, \d+ cases chosen, \d+ of 252 pairs covered$/);
+    expect(lines.at(-1)).toBe('');
+    expect(lines.slice(0, -1).every((line) => line.startsWith('nwise-kit: '))).toBe(true);
+    // Progress changes neither the result nor what is printed of it.
+    expect([shown.code, shown.stdout]).toEqual([quiet.code, quiet.stdout]);
+    expect(readFileSync(out, 'utf8')).toBe(written);
+  });
+
+  test('is a plain line after ten seconds and every thirty from then on elsewhere', () => {
+    const analyze = ['analyze', '--model', model, '--cases', cases, ...NO_TIME_LIMIT];
+    const result = runCliOn({ now: stepping(1000) }, ...analyze);
+    expect(result.code).toBe(0);
+    expect(result.writes).toHaveLength(2);
+    expect(result.writes[0]).toMatch(
+      /^nwise-kit: 10 s, enumerating \d+% of 6561 configurations, \d+ valid\n$/,
+    );
+    expect(result.writes[1]).toMatch(
+      /^nwise-kit: 40 s, enumerating \d+% of 6561 configurations, \d+ valid\n$/,
+    );
+    // A log keeps every character, so there is none that only a terminal understands.
+    expect(neutralize(result.stderr.replaceAll('\n', ''))).toBe(result.stderr.replaceAll('\n', ''));
+  });
+
+  test.each(['analyze', 'check', 'report', 'suggest', 'generate'])(
+    'is not shown by %s with --no-progress, however long the run takes',
+    (command) => {
+      const args = commands()[command] ?? [];
+      for (const stderrIsTTY of [true, false]) {
+        const on = (): Surroundings => ({ stderrIsTTY, now: stepping(60_000) });
+        const quiet = runCliOn(on(), ...args, '--no-progress');
+        const shown = runCliOn(on(), ...args);
+        expect(quiet.stderr).toBe('');
+        expect(shown.stderr).toContain('nwise-kit: 1 min 00 s, ');
+        expect([shown.code, shown.stdout]).toEqual([quiet.code, quiet.stdout]);
+      }
+    },
+  );
+
+  test('is removed from the terminal before an error is printed', () => {
+    const limit = ['--limit', 'analysisTimeMs=5000'];
+    const terminal = { stderrIsTTY: true, now: stepping(1000) };
+    const result = runCliOn(terminal, 'analyze', '--model', model, '--cases', cases, ...limit);
+    expect(result.code).toBe(3);
+    expect(result.writes.slice(0, -1).map(drawn).at(-1)).toBe('');
+    expect(result.writes.at(-1)).toMatch(/^nwise-kit: ANALYSIS_INCOMPLETE: /);
+    expect(result.writes).toHaveLength(7);
+  });
+
+  test.each([
+    ['check', ['--metric', 'declared', '--min-coverage', '1']],
+    ['report', ['--html', 'page.html']],
+  ])('follows %s while it recomputes the report it reads', (command, rest) => {
+    const report = join(dir, 'report.json');
+    runCli('analyze', '--model', model, '--cases', cases, '--json', report);
+    const args = rest.map((arg) => (arg === 'page.html' ? join(dir, arg) : arg));
+    const read = [command, '--input', report, ...args, ...NO_TIME_LIMIT];
+    const result = runCliOn({ now: stepping(1000) }, ...read);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toMatch(/^nwise-kit: 10 s, enumerating \d+% of 6561 configurations, /);
+  });
+
+  test('times a command that reads a run and then searches as one', () => {
+    const inputs = prepareInputs(eight, rows);
+    const hashes = {
+      modelHash: modelHash(inputs.model),
+      matrixHash: matrixHash(inputs.model, inputs.cases),
+    };
+    const run = join(dir, 'run.json');
+    const complete = evidence(
+      rows.map((row) => testEntry(row.id)),
+      hashes,
+    );
+    writeFileSync(
+      run,
+      formatReport(
+        createRuntimeReport({ model: eight, matrix, evidence: complete, toolVersion: 'test' }),
+      ),
+    );
+    const suggest = ['suggest', '--model', model, '--cases', cases, '--out', out];
+    const terminal = { stderrIsTTY: true, now: stepping(100) };
+    const result = runCliOn(terminal, ...suggest, '--basis', 'observed', '--run', run);
+    expect(result.code).toBe(0);
+    const lines = result.writes.map(drawn).slice(0, -1);
+    const seconds = lines.map((line) => Number(/^nwise-kit: (\d+) s, /.exec(line)?.[1]));
+    // The search is timed from its own start, yet the time shown goes on from the reading.
+    expect(seconds.every((n, i) => n >= (seconds[i - 1] ?? 1))).toBe(true);
+    // A line follows every third look at this clock, the first a second into the run.
+    expect(seconds.at(-1)).toBeGreaterThanOrEqual(Math.floor(1 + 0.3 * (lines.length - 1)));
+    const phases = lines.map((line) => (line.includes('enumerating') ? 'e' : 's')).join('');
+    expect(phases).toMatch(/^e+s+$/);
+    // A search says what its interactions are called at the strength of the model.
+    const searching = lines.filter((line) => !line.includes('enumerating'));
+    const text = /, \d+ cases? chosen, \d+ of 252 pairs covered$/;
+    expect(searching.filter((line) => !text.test(line))).toEqual([]);
+    // Both enumerations are shown: the second starts again from the first configurations.
+    const percents = lines.map((line) => Number(/enumerating (\d+)%/.exec(line)?.[1] ?? 100));
+    expect(percents.some((percent, i) => percent < (percents[i - 1] ?? 0))).toBe(true);
+  });
+
+  test.each(['analyze', 'check', 'suggest', 'generate', 'report'])(
+    'can be turned off for %s, as its help says',
+    (command) => {
+      const help = runCli(command, '--help').stdout;
+      expect(help).toContain('--no-progress ');
+      expect(help).toContain('Do not show progress on standard error\n');
+    },
+  );
+});
 
 describe('createProgress', () => {
   const step = { phase: 'search', cases: 2, covered: 30, total: 40, work: 9 } as const;

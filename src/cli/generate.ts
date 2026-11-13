@@ -1,5 +1,5 @@
 import { parseThreshold } from '../coverage/threshold.js';
-import { renderDiagnostic, renderGeneration, renderWritten } from '../reports/terminal.js';
+import { renderDiagnostic, renderGeneration, renderWritten, unitOf } from '../reports/terminal.js';
 import { suggestForInputs } from '../suggestions/greedy.js';
 import { parseOptions, parsePositiveInteger, requireOption } from './args.js';
 import { EXIT } from './exit.js';
@@ -8,6 +8,7 @@ import { loadInputs } from './inputs.js';
 import type { CliIo } from './io.js';
 import { parseLimits } from './limits.js';
 import { writeCombinedMatrix } from './matrix.js';
+import { withProgress } from './progress.js';
 
 export const GENERATE_HELP = `Usage: nwise-kit generate --model <file> --out <file> [--cases <file>] [options]
 
@@ -24,6 +25,7 @@ Options:
   --target <percent>      Coverage to reach, 0 to 100 (default: 100)
   --max-new-cases <n>     Most cases to add (default: as many as the target needs)
   --limit <name>=<value>  Set a resource limit; "nwise-kit --help" lists them
+  --no-progress           Do not show progress on standard error
   --force                 Replace an existing --out file (never an input file)
   --help                  Show this help
 
@@ -41,6 +43,7 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     target: 'string',
     'max-new-cases': 'string',
     limit: 'list',
+    'no-progress': 'boolean',
     force: 'boolean',
     help: 'boolean',
   });
@@ -66,13 +69,15 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
   );
 
   const inputs = loadInputs(modelPath, casesPath, limits);
+  const search = {
+    targetCoverage: target,
+    // No suite needs more cases than there are valid configurations.
+    maxNewCases: budget ?? inputs.limits.maxValidConfigurations,
+  };
+  const shown = { enabled: options['no-progress'] !== true, unit: unitOf(inputs.model.strength) };
   // What can still fail here (an unsatisfiable or oversized model) is the model's doing.
-  const result = inFile(modelPath, () =>
-    suggestForInputs(inputs, {
-      targetCoverage: target,
-      // No suite needs more cases than there are valid configurations.
-      maxNewCases: budget ?? inputs.limits.maxValidConfigurations,
-    }),
+  const result = withProgress(io, shown, (run) =>
+    inFile(modelPath, () => suggestForInputs(inputs, search, run)),
   );
   for (const diagnostic of result.diagnostics) {
     io.stderr(renderDiagnostic(diagnostic));

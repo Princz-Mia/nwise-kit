@@ -13,4 +13,6 @@ process.exitCode = run(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
   toolVersion: manifest.version,
+  stderrIsTTY: process.stderr.isTTY,
+  stderrColumns: process.stderr.columns,
 });

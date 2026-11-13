@@ -1,12 +1,13 @@
 import type { MetricName } from '../reports/check.js';
 import { checkCoverage, METRIC_NAMES, parseThreshold } from '../reports/check.js';
-import { readReport } from '../reports/read-report.js';
+import { readReportWith } from '../reports/read-report.js';
 import { neutralize, renderVerdict } from '../reports/terminal.js';
 import { invalidArguments, parseOptions, requireOption } from './args.js';
 import { EXIT } from './exit.js';
 import { inFile, readJsonFile } from './files.js';
 import type { CliIo } from './io.js';
 import { parseLimits } from './limits.js';
+import { withProgress } from './progress.js';
 
 export const CHECK_HELP = `Usage: nwise-kit check --input <report> --min-coverage <percent> [--metric <name>]
 
@@ -19,6 +20,7 @@ Options:
   --metric <name>           declared, observed or passed (default: observed).
                             Reports from "analyze" have declared coverage only.
   --limit <name>=<value>    Set a resource limit; "nwise-kit --help" lists them
+  --no-progress             Do not show progress on standard error
   --help                    Show this help
 
 Exits 0 when the threshold is met and 1 when it is not. Keep your test
@@ -31,6 +33,7 @@ export function checkCommand(argv: readonly string[], io: CliIo): number {
     'min-coverage': 'string',
     metric: 'string',
     limit: 'list',
+    'no-progress': 'boolean',
     help: 'boolean',
   });
   if (options.help === true) {
@@ -44,7 +47,9 @@ export function checkCommand(argv: readonly string[], io: CliIo): number {
   const limits = parseLimits(options.limit);
 
   const stored = readJsonFile(input);
-  const report = inFile(input, () => readReport(stored, { limits }));
+  const report = withProgress(io, { enabled: options['no-progress'] !== true }, (run) =>
+    inFile(input, () => readReportWith(stored, { limits }, run)),
+  );
   const verdict = checkCoverage(report, metric, threshold);
   io.stdout(renderVerdict(verdict));
   return verdict.passed ? EXIT.ok : EXIT.unmet;
