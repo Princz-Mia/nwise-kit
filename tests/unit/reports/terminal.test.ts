@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { createStaticReport } from '../../../src/reports/report.js';
 import {
+  formatElapsed,
   formatGatePercentage,
   neutralize,
   renderDiagnostic,
+  renderProgress,
   renderSummary,
   renderVerdict,
 } from '../../../src/reports/terminal.js';
@@ -136,5 +138,52 @@ describe('renderVerdict', () => {
         thresholdThousandths: 95_000,
       }),
     ).toBe('FAIL: declared coverage 94999/100000 (94.999%) is below the 95% threshold\n');
+  });
+});
+
+describe('renderProgress', () => {
+  test('gives the time in the two largest units that fit', () => {
+    expect(formatElapsed(0)).toBe('0 s');
+    expect(formatElapsed(12_999)).toBe('12 s');
+    expect(formatElapsed(59_999)).toBe('59 s');
+    expect(formatElapsed(185_000)).toBe('3 min 05 s');
+    expect(formatElapsed(3_599_999)).toBe('59 min 59 s');
+    expect(formatElapsed(3_720_000)).toBe('1 h 02 min');
+    expect(formatElapsed(90_000_000)).toBe('25 h 00 min');
+  });
+
+  test('says how much of the model is enumerated, in whole percent that never run ahead', () => {
+    const step = {
+      phase: 'enumeration',
+      total: 43_046_721,
+      valid: 16_384,
+      elapsedMs: 12_000,
+    } as const;
+    expect(renderProgress({ ...step, visited: 18_600_000 }, 'pairs')).toBe(
+      'nwise-kit: 12 s, enumerating 43% of 43046721 configurations, 16384 valid',
+    );
+    expect(renderProgress({ ...step, visited: 43_046_720 }, 'pairs')).toBe(
+      'nwise-kit: 12 s, enumerating 99% of 43046721 configurations, 16384 valid',
+    );
+  });
+
+  test('says how many rows are measured, and at which strength', () => {
+    const step = { phase: 'coverage', rows: 1200, total: 20_000, elapsedMs: 14_000 } as const;
+    expect(renderProgress({ ...step, strength: 1 }, 'triples')).toBe(
+      'nwise-kit: 14 s, measuring 1-way coverage, 1200 of 20000 rows',
+    );
+    expect(renderProgress({ ...step, strength: 3 }, 'triples')).toBe(
+      'nwise-kit: 14 s, measuring 3-way coverage, 1200 of 20000 rows',
+    );
+  });
+
+  test('says how many cases a search has chosen and what they cover, in the unit given', () => {
+    const step = { phase: 'search', covered: 301, total: 312, work: 5, elapsedMs: 21_000 } as const;
+    expect(renderProgress({ ...step, cases: 14 }, 'pairs')).toBe(
+      'nwise-kit: 21 s, 14 cases chosen, 301 of 312 pairs covered',
+    );
+    expect(renderProgress({ ...step, cases: 1 }, 'triples')).toBe(
+      'nwise-kit: 21 s, 1 case chosen, 301 of 312 triples covered',
+    );
   });
 });

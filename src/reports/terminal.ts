@@ -1,6 +1,7 @@
 import type { Metric } from '../coverage/coverage.js';
 import type { Diagnostic } from '../errors.js';
 import type { DomainValue } from '../model/types.js';
+import type { Progress } from '../run.js';
 import type { StopReason, SuggestionResult } from '../suggestions/greedy.js';
 import type { CoverageVerdict } from './check.js';
 import type { Report, ReportInteraction } from './report.js';
@@ -41,7 +42,7 @@ export function formatInteraction(interaction: ReportInteraction): string {
 }
 
 /** What interactions of a strength are called in summaries. */
-function unitOf(strength: number): string {
+export function unitOf(strength: number): string {
   switch (strength) {
     case 1:
       return 'values';
@@ -219,6 +220,41 @@ export function renderWritten(
     lines.push(`To add more: ${[again, ...limits.map((limit) => `--limit ${limit}`)].join(' ')}`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** How long a run has taken, in the two largest units that fit: `12 s`, `3 min 05 s`, `1 h 02 min`. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  if (minutes === 0) {
+    return `${String(seconds)} s`;
+  }
+  return minutes < 60
+    ? `${String(minutes)} min ${two(seconds % 60)} s`
+    : `${String(Math.floor(minutes / 60))} h ${two(minutes % 60)} min`;
+}
+
+/**
+ * One line that says how far a run is, for standard error. `unit` is what
+ * the interactions of the model strength are called. The time comes
+ * first: a terminal too narrow for the line cuts off its end, and half a
+ * time would read as another time. The line names no time left: neither
+ * how many configurations are valid nor how many cases a search will
+ * choose is known before the end.
+ */
+export function renderProgress(progress: Progress, unit: string): string {
+  const start = `nwise-kit: ${formatElapsed(progress.elapsedMs)}, `;
+  switch (progress.phase) {
+    case 'enumeration': {
+      const percent = (BigInt(progress.visited) * 100n) / BigInt(progress.total);
+      return `${start}enumerating ${percent.toString()}% of ${String(progress.total)} configurations, ${String(progress.valid)} valid`;
+    }
+    case 'coverage':
+      return `${start}measuring ${String(progress.strength)}-way coverage, ${String(progress.rows)} of ${String(progress.total)} rows`;
+    case 'search':
+      return `${start}${String(progress.cases)} case${progress.cases === 1 ? '' : 's'} chosen, ${String(progress.covered)} of ${String(progress.total)} ${unit} covered`;
+  }
 }
 
 /** The human-readable summary of a suggestion search, for standard output. */
