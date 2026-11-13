@@ -2,6 +2,7 @@ import type { CompiledConstraint } from '../constraints/compile.js';
 import { compileConstraints, satisfiesAll } from '../constraints/compile.js';
 import { NwiseKitError } from '../errors.js';
 import type { Diagnostic } from '../errors.js';
+import { allocate } from '../memory.js';
 import type { Limits } from '../model/limits.js';
 import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
@@ -19,6 +20,9 @@ export const MAX_INTERACTION_CELLS = 1 << 26;
  * and every valid configuration updates each of them.
  */
 export const MAX_PARAMETER_GROUPS = 1 << 17;
+
+const TABLES = 'the interaction tables';
+const TABLES_HINT = 'Lower the strength, or reduce parameters or domain values.';
 
 /**
  * How much work passes between looks at the wall clock. One unit is a
@@ -83,7 +87,8 @@ export interface UniverseOptions {
  * only if some valid configuration contains it, so feasibility is global.
  * The interaction limit applies to the model strength.
  *
- * Throws instead of returning a partial universe when a limit is hit.
+ * Throws instead of returning a partial universe when a limit is hit or
+ * the tables cannot be allocated.
  */
 export function buildUniverse(
   model: Model,
@@ -127,10 +132,12 @@ export function buildUniverse(
     throw incomplete(
       'INTERACTION_CELLS_EXCEEDED',
       `The parameter groups have ${String(cells)} value combinations; at most ${String(MAX_INTERACTION_CELLS)} fit in memory`,
-      'Lower the strength, or reduce parameters or domain values.',
+      TABLES_HINT,
     );
   }
-  const valid = levelGroups.map((groups) => groups.map((g) => new Uint8Array(g.size)));
+  const valid = allocate(TABLES, TABLES_HINT, () =>
+    levelGroups.map((groups) => groups.map((g) => new Uint8Array(g.size))),
+  );
   const groupTotals = levelGroups.map((groups) => groups.map(() => 0));
   const interactions = levelGroups.map(() => 0);
   const top = strength - 1;
