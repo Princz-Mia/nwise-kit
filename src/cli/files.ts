@@ -154,5 +154,8 @@ function reason(error: unknown): string {
   if (code === 'EACCES' || code === 'EPERM') {
     return 'permission denied';
   }
+  if (code === 'ERR_STRING_TOO_LONG' || code === 'ERR_FS_FILE_TOO_LARGE') {
+    return 'the file is larger than Node can read as one text (about 512 MB)';
+  }
   return error instanceof Error ? error.message : String(error);
 }

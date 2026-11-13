@@ -26,3 +26,18 @@ function failJson(tooLong: (value: unknown, indent: unknown) => boolean): void {
     return real(...args);
   });
 }
+
+/** A deep copy with the keys of every object in the opposite order. */
+export function reversedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(reversedKeys);
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .reverse()
+        .map(([key, member]) => [key, reversedKeys(member)]),
+    );
+  }
+  return value;
+}

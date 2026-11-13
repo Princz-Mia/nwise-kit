@@ -1,6 +1,6 @@
 import type { Diagnostic, ErrorCode } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
-import { canonicalJson } from '../model/canonical.js';
+import { sameJson } from '../model/canonical.js';
 import { prepareMatrix, prepareModel } from '../coverage/inputs.js';
 import type { Limits } from '../model/limits.js';
 import { DEFAULT_LIMITS, resolveLimits } from '../model/limits.js';
@@ -115,10 +115,9 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
   }
 
   const fresh = recompute(input, { ...DEFAULT_LIMITS, ...options.maxLimits });
+  // Compared value by value: the lists can be too long to write out as text twice.
   const mismatches: Diagnostic[] = DERIVED_KEYS.filter(
-    (key) =>
-      canonicalJson(input[key]) !==
-      canonicalJson((fresh as unknown as Record<string, unknown>)[key]),
+    (key) => !sameJson(input[key], (fresh as unknown as Record<string, unknown>)[key]),
   ).map((key) => ({
     code: 'REPORT_INCONSISTENT',
     severity: 'error',

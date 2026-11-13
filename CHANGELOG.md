@@ -87,5 +87,12 @@ it is released.
   `report --html` is refused the same way. In the Vitest reporter such a
   matrix is listed under `errors` in the manifest, and the reports of the
   other matrices and the manifest are still written.
+- Reading a report compares the stored values with the recomputed ones one
+  by one instead of as two long texts, which could fail with the same
+  `Invalid string length`. Checking a 375 MB runtime report now takes 9 s
+  and 1.7 GB of memory at its peak, where it took 13 s and 2.7 GB. A stored
+  value that JSON cannot hold, such as `NaN` or an array with a gap, is
+  reported as `REPORT_INCONSISTENT` like any other that differs. A file
+  longer than one text can be is refused with a message that says so.
 - Repeated rows no longer multiply the work of measuring coverage: each
   distinct configuration is measured once, however many rows repeat it.

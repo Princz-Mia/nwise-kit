@@ -250,7 +250,7 @@ One text can hold about 512 MB. A report, a suggestions file, a matrix or
 an HTML page that would be longer is not written at all: the command exits
 with code 3 and the diagnostic `OUTPUT_TOO_LARGE`, and no limit changes
 that. Add cases, lower the strength or use shorter names to make a report
-smaller.
+smaller. A file longer than that cannot be read either.
 
 Models, matrices, reports and suggestions have JSON Schemas in [schemas/](schemas/),
 which editors can use for validation and completion. The tool checks more
@@ -393,6 +393,13 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   strictly, analysis is bounded by explicit limits, and reading a report
   recomputes its counts instead of trusting them, with a ceiling on the
   resources a report may ask for.
+- Reading a report someone else wrote is bounded by three things. Its
+  size: no JSON text can pass about 512 MB. The size limits, which the
+  model inside the report has to fit. And `analysisTimeMs`, which stops the
+  enumeration of configurations. The matrix inside may have any number of
+  rows and the time limit does not cover measuring them, but a repeated
+  row is measured once, so that work grows with the distinct valid
+  configurations and not with the length of the file.
 - Values from your files are shown as data: escaped in HTML pages, which
   also block all network access, and with control characters neutralised
   in terminal output.

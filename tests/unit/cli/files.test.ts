@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   checkOutputPath,
   FileError,
@@ -12,8 +12,28 @@ import { NwiseKitError } from '../../../src/errors.js';
 
 let dir: string;
 
+// The real module, with a reading function that one test can make fail.
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>();
+  return { ...real, readFileSync: vi.fn(real['readFileSync'] as typeof readFileSync) };
+});
+
+function refusal(path: string): string {
+  try {
+    readJsonFile(path);
+  } catch (error) {
+    expect(error).toBeInstanceOf(FileError);
+    return (error as FileError).message;
+  }
+  throw new Error('expected readJsonFile to throw');
+}
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nwise-kit-files-'));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('readJsonFile', () => {
@@ -26,7 +46,27 @@ describe('readJsonFile', () => {
 
   test('reports a missing file as a file error', () => {
     expect(() => readJsonFile(join(dir, 'absent.json'))).toThrow(FileError);
+    expect(() => readJsonFile(join(dir, 'absent.json'))).toThrow(
+      /absent\.json: no such file or directory$/,
+    );
   });
+
+  test.each(['ERR_STRING_TOO_LONG', 'ERR_FS_FILE_TOO_LARGE'])(
+    'says so when a file is longer than one text can be (%s)',
+    (code) => {
+      const path = join(dir, 'report.json');
+      writeFileSync(path, '{}');
+      vi.mocked(readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), {
+          code,
+        });
+      });
+      expect(refusal(path)).toBe(
+        `Cannot read ${path}: the file is larger than Node can read as one text (about 512 MB)`,
+      );
+      expect(readJsonFile(path)).toEqual({});
+    },
+  );
 });
 
 describe('checkOutputPath', () => {
