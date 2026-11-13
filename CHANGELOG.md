@@ -178,4 +178,9 @@ it is released.
   that limit may have. Anything else is `INVALID_REPORT` with a path under
   `/limits` and the hint to regenerate the report. `null` or a number
   there used to end in a `TypeError`, and a report that lacked a limit was
-  read with the default for it.
+  read with the default for it. A report whose model has more parameters,
+  raw configurations or valid interactions than the limits it records
+  allow is `REPORT_INCONSISTENT` at that limit, because those limits could
+  not have produced it. When the read is refused before any work for such
+  a count, the report is rejected then, instead of after the reader has
+  raised a limit and recomputed it.

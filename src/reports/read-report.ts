@@ -65,6 +65,13 @@ const READ_LIMITS = LIMIT_NAMES.filter(
   (name) => name !== 'maxValidConfigurations' && name !== 'suggestionWork',
 );
 
+/** The limits a report has to fit as it records them, with the count each one bounds. */
+const FITTED = [
+  ['maxParameters', 'parameters'],
+  ['maxRawConfigurations', 'raw configurations'],
+  ['maxInteractions', 'valid interactions'],
+] as const;
+
 const REGENERATE = 'Regenerate the report with this version.';
 
 const UNCHECKED =
@@ -141,8 +148,9 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
     path: `/${key}`,
     hint: 'Regenerate the report instead of editing it.',
   }));
-  if (mismatches.length > 0) {
-    throw invalid(mismatches);
+  const problems = [...mismatches, ...outgrown(fresh, stored)];
+  if (problems.length > 0) {
+    throw invalid(problems);
   }
   return { ...fresh, limits: stored, durationMs: duration as number };
 }
@@ -222,7 +230,8 @@ function recompute(input: Record<string, unknown>, limits: Limits, stored: Limit
     return within('/model', () => staticReportFor(inputs, toolVersion));
   } catch (error) {
     if (error instanceof NwiseKitError) {
-      throw withHigherLimits(error, stored, limits);
+      const unfit = outgrownAtStop(error, stored);
+      throw unfit.length > 0 ? invalid(unfit) : withHigherLimits(error, stored, limits);
     }
     throw error;
   }
@@ -261,6 +270,52 @@ function higherLimit(
       message: `The report was produced ${produced}; it is being read with ${String(reader)}`,
       path: `/limits/${name}`,
       hint: UNCHECKED,
+    },
+  ];
+}
+
+/** The counts of a report that the limits it records would not have allowed. */
+function outgrown(fresh: Report, stored: Limits): Diagnostic[] {
+  const counts = {
+    maxParameters: Object.keys(fresh.model.parameters).length,
+    maxRawConfigurations: fresh.universe.rawConfigurations,
+    maxInteractions: fresh.universe.interactions,
+  };
+  return FITTED.flatMap(([name, what]) => unfit(name, counts[name], what, stored));
+}
+
+/**
+ * The same for a read that was refused before the work: the counts such a
+ * refusal gives are exact, so one above the recorded limit shows, without
+ * recomputing, that the report was not produced under the limits it records.
+ */
+function outgrownAtStop(error: NwiseKitError, stored: Limits): Diagnostic[] {
+  if (error.code !== 'LIMIT_EXCEEDED') {
+    return [];
+  }
+  return FITTED.flatMap(([name, what]) => {
+    const count = error.diagnostics.find((d) => d.limit?.name === name)?.limit?.needed;
+    return count === undefined ? [] : unfit(name, count, what, stored);
+  });
+}
+
+/** The problem with a count of the model that the recorded limit on it does not allow. */
+function unfit(
+  name: (typeof FITTED)[number][0],
+  count: number,
+  what: string,
+  stored: Limits,
+): Diagnostic[] {
+  if (count <= stored[name]) {
+    return [];
+  }
+  return [
+    {
+      code: 'REPORT_INCONSISTENT',
+      severity: 'error',
+      message: `The report records ${name} ${String(stored[name])}, but its model has ${String(count)} ${what}`,
+      path: `/limits/${name}`,
+      hint: 'Regenerate the report instead of editing it.',
     },
   ];
 }

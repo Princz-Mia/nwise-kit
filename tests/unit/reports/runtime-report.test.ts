@@ -120,6 +120,16 @@ describe('runtime reports', () => {
     ]);
   });
 
+  test('are rejected when their recorded limits could not have produced them', () => {
+    const edited = stored(report);
+    edited.limits.maxRawConfigurations = 7;
+    const error = rejection(edited);
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['REPORT_INCONSISTENT', '/limits/maxRawConfigurations'],
+    ]);
+  });
+
   test('pass or fail a gate on observed and passed coverage', () => {
     expect(checkCoverage(report, 'observed', '54.545').passed).toBe(true);
     expect(checkCoverage(report, 'passed', '50').passed).toBe(false);

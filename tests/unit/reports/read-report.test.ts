@@ -347,6 +347,46 @@ describe('readReport', () => {
     expect(formatReport(read)).toBe(formatReport(report));
   });
 
+  test('rejects recorded limits that the model of the report does not fit', () => {
+    const edited = stored();
+    Object.assign(edited.limits, {
+      maxParameters: 2,
+      maxRawConfigurations: 7,
+      maxInteractions: 10,
+    });
+    const error = rejection(edited);
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics.map((d) => [d.code, d.path, d.message])).toEqual([
+      [
+        'REPORT_INCONSISTENT',
+        '/limits/maxParameters',
+        'The report records maxParameters 2, but its model has 3 parameters',
+      ],
+      [
+        'REPORT_INCONSISTENT',
+        '/limits/maxRawConfigurations',
+        'The report records maxRawConfigurations 7, but its model has 8 raw configurations',
+      ],
+      [
+        'REPORT_INCONSISTENT',
+        '/limits/maxInteractions',
+        'The report records maxInteractions 10, but its model has 11 valid interactions',
+      ],
+    ]);
+    // Limits that are exactly enough could have produced the report.
+    const exact = stored();
+    Object.assign(exact.limits, { maxParameters: 3, maxRawConfigurations: 8, maxInteractions: 11 });
+    expect(readReport(exact)).toEqual({ ...report, limits: exact.limits });
+    // Listed with any stored value that differs from the recomputed one.
+    const both = stored();
+    both.limits.maxRawConfigurations = 7;
+    both.metrics.declared.percentage = 100;
+    expect(issues(both)).toEqual([
+      ['REPORT_INCONSISTENT', '/metrics'],
+      ['REPORT_INCONSISTENT', '/limits/maxRawConfigurations'],
+    ]);
+  });
+
   test('refuses, as over a limit, a report that needed a raise until it is read with one', () => {
     const made = createStaticReport({
       model: wide,
@@ -410,6 +450,57 @@ describe('readReport', () => {
     expect(error.diagnostics.at(-1)?.message).toBe(
       'The report was produced without a limit on analysisTimeMs; it is being read with 30000',
     );
+  });
+
+  test('rejects, without recomputing, a report refused for a count over the limit it records', () => {
+    const made = createStaticReport({
+      model: wide,
+      matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
+      limits: { maxParameters: 22 },
+      toolVersion: '1.2.3',
+    });
+    const edited = JSON.parse(formatReport(made)) as Mutable<StaticReport>;
+    Object.assign(edited.limits, { maxParameters: 21, maxInteractions: 40 });
+    const error = rejection(edited);
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'REPORT_INCONSISTENT',
+        severity: 'error',
+        message: 'The report records maxParameters 21, but its model has 22 parameters',
+        path: '/limits/maxParameters',
+        hint: 'Regenerate the report instead of editing it.',
+      },
+    ]);
+    // Every count the refusal took is compared, and only the ones it took.
+    const tight = { limits: { maxParameters: 22, maxRawConfigurations: 3, maxInteractions: 5 } };
+    Object.assign(edited.limits, { maxParameters: 22, maxRawConfigurations: 3 });
+    expect(issues(edited, tight)).toEqual([
+      ['REPORT_INCONSISTENT', '/limits/maxRawConfigurations'],
+      ['REPORT_INCONSISTENT', '/limits/maxInteractions'],
+    ]);
+    // A count the recorded limit allows leaves the refusal as it is.
+    const fitting = rejection(JSON.parse(formatReport(made)), tight);
+    expect(fitting.code).toBe('LIMIT_EXCEEDED');
+    expect(fitting.diagnostics.map((d) => [d.code, d.limit?.needed])).toEqual([
+      ['RAW_CONFIGURATIONS_EXCEEDED', 4],
+      ['INTERACTIONS_EXCEEDED', made.universe.interactions],
+      ['REPORT_LIMITS_HIGHER', undefined],
+      ['REPORT_LIMITS_HIGHER', undefined],
+    ]);
+  });
+
+  test('keeps a stop part-way as it is, whatever the report records: its count is a bound', () => {
+    const edited = stored();
+    edited.limits.maxInteractions = 11;
+    const error = rejection(edited, { limits: { maxInteractions: 10 } });
+    expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    // The bound of 12 is over the recorded 11, yet the model has only 11 valid interactions.
+    expect(error.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['INTERACTIONS_EXCEEDED', { name: 'maxInteractions', needed: 12 }],
+      ['REPORT_LIMITS_HIGHER', undefined],
+    ]);
+    expect(readReport(edited)).toEqual({ ...report, limits: edited.limits });
   });
 
   test('stops as incomplete when a limit of the reader runs out part-way', () => {
