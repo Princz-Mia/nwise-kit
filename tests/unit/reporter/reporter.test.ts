@@ -72,7 +72,10 @@ interface Run {
 }
 
 /** Runs the reporter under `root` over one passed test per matrix. */
-function runReporter(root: string): { readonly runId: string; readonly output: () => string } {
+function runReporter(
+  root: string,
+  matrices: readonly Suite[] = suites,
+): { readonly runId: string; readonly output: () => string } {
   let output = '';
   let runId = '';
   const reporter = new NwiseKitReporter({ outputDir: 'out', write: (text) => (output += text) });
@@ -82,7 +85,7 @@ function runReporter(root: string): { readonly runId: string; readonly output: (
       runId = handshake.runId;
     },
   } as unknown as Vitest);
-  for (const matrix of suites) {
+  for (const matrix of matrices) {
     reporter.onTestCaseResult(passedTest(matrix, runId));
   }
   reporter.onTestRunEnd([], [], 'passed');
@@ -90,9 +93,9 @@ function runReporter(root: string): { readonly runId: string; readonly output: (
 }
 
 /** Runs the reporter and reads back what it wrote. */
-function report(): Run {
+function report(matrices: readonly Suite[] = suites): Run {
   const root = mkdtempSync(join(tmpdir(), 'nwise-kit-reporter-'));
-  const { runId, output } = runReporter(root);
+  const { runId, output } = runReporter(root, matrices);
   const directory = join(root, 'out', runId);
   const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as Manifest;
   return { manifest, files: readdirSync(directory).sort(), output: output() };
@@ -133,6 +136,41 @@ describe('NwiseKitReporter', () => {
       `nwise-kit: ${problem}\n  error OUTPUT_TOO_LARGE: The report is too large to write as one JSON file\n`,
     );
     expect(run.output).not.toContain('could not write runtime reports');
+  });
+
+  test('keeps in the manifest the count and the limit of every limit a model passes', () => {
+    /** One case of a model of `count` parameters with `values` values each. */
+    const uniform = (id: string, count: number, values: number, strength: number): Suite => {
+      const names = Array.from({ length: count }, (_, i) => `p${String(i).padStart(2, '0')}`);
+      const domain = Array.from({ length: values }, (_, v) => v);
+      return suite(
+        {
+          schemaVersion: 1,
+          id,
+          strength,
+          parameters: Object.fromEntries(names.map((name) => [name, domain])),
+        } as { readonly id: string },
+        [{ id: 'zeros', values: Object.fromEntries(names.map((name) => [name, 0])) }],
+      );
+    };
+    const [first] = suites as [Suite, Suite];
+    const wide = uniform('wide', 13, 3, 2);
+    const strong = uniform('strong', 19, 2, 19);
+    const run = report([wide, first, strong]);
+    const refused = 'The model is larger than the limits allow';
+    expect([...run.manifest.errors].sort()).toEqual(
+      [
+        `Matrix ${wide.matrixHash.slice(0, 12)}: ${refused}: The model has 1594323 raw configurations; the limit is 1000000`,
+        `Matrix ${strong.matrixHash.slice(0, 12)}: ${refused}: Strength 19 over 19 parameters needs 524287 parameter groups; the limit is 131072. The parameter groups have 1162261466 value combinations; the limit is 67108864. The model has 524288 valid interactions; the limit is 500000`,
+      ].sort(),
+    );
+    expect(run.manifest.reports.map((entry) => entry.modelId)).toEqual([first.id]);
+    // The console has the same in the usual layout, with the hints.
+    expect(run.output).toContain(
+      `nwise-kit: Matrix ${wide.matrixHash.slice(0, 12)}: ${refused}\n` +
+        '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 1594323 raw configurations; the limit is 1000000\n' +
+        '    hint: Raise maxRawConfigurations to at least 1594323, or remove parameters or values.\n',
+    );
   });
 
   test('says so when the manifest itself is too long to write', () => {

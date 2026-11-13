@@ -328,6 +328,15 @@ describe('readReport', () => {
     expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
       ['TOO_MANY_PARAMETERS', '/model/parameters', { name: 'maxParameters', needed: 3 }],
     ]);
+    const smaller = stored();
+    smaller.limits.maxRawConfigurations = 7;
+    expect(rejection(smaller).diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
+      [
+        'RAW_CONFIGURATIONS_EXCEEDED',
+        '/model/parameters',
+        { name: 'maxRawConfigurations', needed: 8 },
+      ],
+    ]);
   });
 
   test('places a limit error of the embedded model where the model is in the report', () => {
@@ -345,6 +354,12 @@ describe('readReport', () => {
     expect(issues(broken)).toEqual([
       ['UNSUPPORTED_STRENGTH', '/model/strength'],
       ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
+    ]);
+    // A diagnostic that is about no place in the model stays without a path.
+    const fewGroups = stored();
+    fewGroups.limits.maxParameterGroups = 5;
+    expect(rejection(fewGroups).diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['PARAMETER_GROUPS_EXCEEDED', undefined],
     ]);
   });
 

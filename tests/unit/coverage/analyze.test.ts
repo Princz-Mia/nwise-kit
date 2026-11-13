@@ -244,6 +244,19 @@ describe('analyzeMatrix feasibility', () => {
   });
 });
 
+/** A model of `count` parameters with `values` values each and no constraints. */
+function uniform(count: number, values: number, strength: number) {
+  const domain = Array.from({ length: values }, (_, v) => v);
+  return {
+    schemaVersion: 1,
+    id: 'uniform',
+    strength,
+    parameters: Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`p${String(i).padStart(2, '0')}`, domain]),
+    ),
+  };
+}
+
 describe('analyzeMatrix limits', () => {
   const wide = {
     schemaVersion: 1,
@@ -262,8 +275,98 @@ describe('analyzeMatrix limits', () => {
       }),
     );
     expect(error.code).toBe('LIMIT_EXCEEDED');
-    expect(error.message).toContain('1048576 raw configurations');
-    expect(clockReads).toBe(1);
+    expect(error.message).toBe('The model is larger than the limits allow');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'RAW_CONFIGURATIONS_EXCEEDED',
+        severity: 'error',
+        message: 'The model has 1048576 raw configurations; the limit is 1000000',
+        path: '/parameters',
+        hint: 'Raise maxRawConfigurations to at least 1048576, or remove parameters or values.',
+        limit: { name: 'maxRawConfigurations', needed: 1_048_576 },
+      },
+    ]);
+    expect(clockReads).toBe(0);
+  });
+
+  test('lists every limit a model passes in one error, with the value each needs', () => {
+    // 13 parameters of 3 values: 3^13 configurations, 13 + 78 groups and 78 x 9 pairs.
+    const error = rejection(() =>
+      analyzeMatrix({
+        model: uniform(13, 3, 2),
+        cases: [],
+        limits: { maxParameterGroups: 90, maxInteractions: 701 },
+      }),
+    );
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['RAW_CONFIGURATIONS_EXCEEDED', { name: 'maxRawConfigurations', needed: 1_594_323 }],
+      ['PARAMETER_GROUPS_EXCEEDED', { name: 'maxParameterGroups', needed: 91 }],
+      ['INTERACTIONS_EXCEEDED', { name: 'maxInteractions', needed: 702 }],
+    ]);
+    expect(error.diagnostics[2]).toMatchObject({
+      message: 'The model has 702 valid interactions; the limit is 701',
+      hint: 'Raise maxInteractions to at least 702, or lower the strength or reduce parameters or values; a report lists every missing interaction.',
+    });
+  });
+
+  test('refuses a model without constraints at once when it has too many interactions', () => {
+    // 924 sets of six parameters with 3^6 value combinations each, all of them valid.
+    let clockReads = 0;
+    const inputs = prepareInputs(uniform(12, 3, 6), [], { analysisTimeMs: 1 });
+    const error = rejection(() => analyzeInputs(inputs, { now: () => clockReads++ }));
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['INTERACTIONS_EXCEEDED', { name: 'maxInteractions', needed: 673_596 }],
+    ]);
+    expect(clockReads).toBe(0);
+    // All 2,509 sets of one to six parameters have 912,717 value combinations.
+    const cells = rejection(() =>
+      analyzeInputs(
+        prepareInputs(uniform(12, 3, 6), [], {
+          maxInteractions: 673_596,
+          maxInteractionCells: 912_716,
+        }),
+      ),
+    );
+    expect(cells.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['INTERACTION_CELLS_EXCEEDED', { name: 'maxInteractionCells', needed: 912_717 }],
+    ]);
+  });
+
+  test('says that no limit helps once the raw configurations cannot be counted exactly', () => {
+    const error = rejection(() =>
+      analyzeMatrix({ model: uniform(60, 2, 2), cases: [], limits: { maxParameters: 60 } }),
+    );
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'RAW_CONFIGURATIONS_UNCOUNTABLE',
+        severity: 'error',
+        message: 'The model has more than 9007199254740991 raw configurations',
+        path: '/parameters',
+        hint: 'That is beyond exact enumeration at any limit; remove parameters or values.',
+      },
+    ]);
+  });
+
+  test('leaves out the limits that could be raised when a count is beyond any limit', () => {
+    // 1000^20 configurations cannot be run, so the 190,020,000 value combinations do not matter.
+    const raw = rejection(() => analyzeMatrix({ model: uniform(20, 1000, 2), cases: [] }));
+    expect(raw.code).toBe('LIMIT_EXCEEDED');
+    expect(raw.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['RAW_CONFIGURATIONS_UNCOUNTABLE', undefined],
+    ]);
+    // The sets of each size have a countable number of combinations; all 4^27 - 1 together do not.
+    const cells = rejection(() =>
+      analyzeMatrix({ model: uniform(27, 3, 27), cases: [], limits: { maxParameters: 27 } }),
+    );
+    expect(cells.diagnostics.map((d) => [d.code, d.limit])).toEqual([
+      ['INTERACTION_CELLS_EXCEEDED', undefined],
+    ]);
+    expect(cells.diagnostics[0]?.message).toBe(
+      'The parameter groups have more than 9007199254740991 value combinations',
+    );
   });
 
   test('accepts a model exactly at each limit and rejects one past it', () => {
@@ -278,13 +381,14 @@ describe('analyzeMatrix limits', () => {
       analyzeMatrix({ model: golden, cases: [], limits: { maxRawConfigurations: 7 } }),
     );
     expect(overRaw.code).toBe('LIMIT_EXCEEDED');
+    expect(overRaw.diagnostics[0]?.limit).toEqual({ name: 'maxRawConfigurations', needed: 8 });
   });
 
   test('holds only a search, which keeps the valid configurations, to the limit on them', () => {
     const limits = { maxValidConfigurations: 5 };
-    expect(analyzeMatrix({ model: golden, cases: [], limits }).universe.validConfigurations).toBe(
-      6,
-    );
+    expect(
+      analyzeMatrix({ model: golden, cases: [], limits }).universe.validConfigurations,
+    ).toBe(6);
     const error = rejection(() => suggestCases({ model: golden, cases: [], limits }));
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
     expect(error.message).toBe('The model has more than 5 valid configurations');
@@ -294,12 +398,43 @@ describe('analyzeMatrix limits', () => {
     ).toMatchObject({ covered: 11, total: 11 });
   });
 
+  test('refuses a search up front when a model without constraints has too many configurations', () => {
+    // Without constraints all 3^12 configurations are valid, which needs no enumeration to know.
+    const error = rejection(() => suggestCases({ model: uniform(12, 3, 2), cases: [] }));
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'VALID_CONFIGURATIONS_EXCEEDED',
+        severity: 'error',
+        message:
+          'The model has 531441 valid configurations, which a search keeps at 16 bytes each (about 9 MiB); the limit is 100000',
+        hint: 'Raise maxValidConfigurations to at least 531441, or remove parameters or values.',
+        limit: { name: 'maxValidConfigurations', needed: 531_441 },
+      },
+    ]);
+    expect(analyzeMatrix({ model: uniform(12, 3, 2), cases: [] }).universe).toEqual({
+      rawConfigurations: 531_441,
+      validConfigurations: 531_441,
+      interactions: 594,
+    });
+  });
+
   test('stops with an incomplete analysis when interactions exceed the limit', () => {
     const error = rejection(() =>
       analyzeMatrix({ model: golden, cases: [], limits: { maxInteractions: 10 } }),
     );
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
     expect(error.diagnostics[0]?.code).toBe('INTERACTIONS_EXCEEDED');
+    // Without the constraint all 12 value combinations of the three pairs are valid.
+    const free = rejection(() =>
+      analyzeMatrix({
+        model: { ...golden, constraints: [] },
+        cases: [],
+        limits: { maxInteractions: 11 },
+      }),
+    );
+    expect(free.code).toBe('LIMIT_EXCEEDED');
+    expect(free.diagnostics[0]?.limit).toEqual({ name: 'maxInteractions', needed: 12 });
   });
 
   test('refuses a strength that needs too many parameter groups', () => {
@@ -312,14 +447,16 @@ describe('analyzeMatrix limits', () => {
     // Full strength over n parameters has 2^n - 1 groups; the default limit is 2^17.
     expect(analyzeMatrix({ model: single(17), cases: [] }).universe.interactions).toBe(1);
     const error = rejection(() => analyzeMatrix({ model: single(18), cases: [] }));
-    expect(error.code).toBe('ANALYSIS_INCOMPLETE');
-    expect(error.message).toBe(
-      'Strength 18 over 18 parameters needs more than 131072 parameter groups',
-    );
-    expect(error.diagnostics[0]?.code).toBe('PARAMETER_GROUPS_EXCEEDED');
-    expect(error.diagnostics[0]?.hint).toBe(
-      'Lower the strength or remove parameters, or raise maxParameterGroups.',
-    );
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'PARAMETER_GROUPS_EXCEEDED',
+        severity: 'error',
+        message: 'Strength 18 over 18 parameters needs 262143 parameter groups; the limit is 131072',
+        hint: 'Raise maxParameterGroups to at least 262143, or lower the strength or remove parameters.',
+        limit: { name: 'maxParameterGroups', needed: 262_143 },
+      },
+    ]);
     const raised = { maxParameterGroups: 2 ** 18 - 1 };
     expect(
       analyzeMatrix({ model: single(18), cases: [], limits: raised }).universe.interactions,
@@ -335,20 +472,25 @@ describe('analyzeMatrix limits', () => {
     const overGroups = rejection(() =>
       analyzeMatrix({ model: golden, cases: [], limits: { maxParameterGroups: 5 } }),
     );
-    expect(overGroups.message).toBe(
-      'Strength 2 over 3 parameters needs more than 5 parameter groups',
-    );
+    expect(overGroups.code).toBe('LIMIT_EXCEEDED');
+    expect(overGroups.diagnostics[0]).toMatchObject({
+      code: 'PARAMETER_GROUPS_EXCEEDED',
+      message: 'Strength 2 over 3 parameters needs 6 parameter groups; the limit is 5',
+      limit: { name: 'maxParameterGroups', needed: 6 },
+    });
     const overCells = rejection(() =>
       analyzeMatrix({ model: golden, cases: [], limits: { maxInteractionCells: 17 } }),
     );
-    expect(overCells.code).toBe('ANALYSIS_INCOMPLETE');
-    expect(overCells.message).toBe(
-      'The parameter groups have 18 value combinations; the limit is 17',
-    );
-    expect(overCells.diagnostics[0]).toMatchObject({
-      code: 'INTERACTION_CELLS_EXCEEDED',
-      hint: 'Lower the strength, reduce parameters or domain values, or raise maxInteractionCells.',
-    });
+    expect(overCells.code).toBe('LIMIT_EXCEEDED');
+    expect(overCells.diagnostics).toEqual([
+      {
+        code: 'INTERACTION_CELLS_EXCEEDED',
+        severity: 'error',
+        message: 'The parameter groups have 18 value combinations; the limit is 17',
+        hint: 'Raise maxInteractionCells to at least 18, or lower the strength or reduce parameters or values; each combination takes about 3 bytes of memory.',
+        limit: { name: 'maxInteractionCells', needed: 18 },
+      },
+    ]);
   });
 
   test('looks at the clock more often when each configuration updates many groups', () => {

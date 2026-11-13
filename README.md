@@ -234,14 +234,23 @@ and the JSON report stay complete.
 | 2         | Invalid arguments, model, matrix or report, an unavailable metric, unsatisfiable model        |
 | 3         | Incomplete analysis, a model over a resource limit, an I/O failure or an internal error       |
 
-A model with more parameters than `maxParameters`, or with constraints
-nested too deep or with too many expressions, is well formed but over a
-limit. That is exit code 3 and not 2, with the error `LIMIT_EXCEEDED`,
-which gives the value each of those limits needs. The rest of the model is
-checked all the same, so one that is also malformed is exit code 2 with
-every problem listed. `maxValidConfigurations` applies to `suggest` and
-`generate` only, which keep the valid configurations in memory; `analyze`,
-`check` and `report` do not keep them and are not held to it.
+A model that is well formed but larger than the limits allow is exit code
+3 and not 2, with the error `LIMIT_EXCEEDED`. Too many parameters, and
+constraints nested too deep or with too many expressions, are found when
+the model is read, each with the value its limit needs. The rest of the
+model is checked all the same, so one that is also malformed is exit code
+2 with every problem listed. Its sizes are then counted before any work is
+done, and one error lists every limit among them that the model passes,
+each with the exact value it needs: raw configurations, parameter groups
+and the value combinations of those groups. For a model without
+constraints that includes its valid interactions and, in a search, its
+valid configurations. A count too large to be exact is beyond any limit,
+and the error then lists only such counts. With constraints valid
+interactions and valid configurations are only known once the model
+is enumerated, so reaching their limit stops the run part-way.
+`maxValidConfigurations` applies to `suggest` and `generate` only, which
+keep the valid configurations in memory; `analyze`, `check` and `report`
+do not keep them and are not held to it.
 
 Running out of memory is exit code 3 as well: the error names what did not
 fit and what to reduce. One case cannot be reported that way. When Node's
@@ -447,7 +456,9 @@ than in a public issue.
   at most 131,072 parameter groups (`maxParameterGroups`), a bound first
   passed by full strength over 18 parameters or strength 7 over 20.
 - Analysis is exact and bounded: models over the
-  resource limits are rejected rather than approximated.
+  resource limits are rejected rather than approximated. A model with more
+  than 9,007,199,254,740,991 raw configurations, parameter groups or value
+  combinations cannot be counted exactly and is refused whatever the limits.
 - Generated configurations are test data. You still arrange the state,
   exercise the behaviour and write the assertions.
 

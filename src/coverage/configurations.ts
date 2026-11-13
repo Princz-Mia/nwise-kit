@@ -4,7 +4,7 @@ import { allocate, requireMemory } from '../memory.js';
 export const CONFIGURATIONS_PER_CHUNK = 1 << 16;
 
 /** Bytes a kept configuration takes: its rank here and the key a search orders it by. */
-const BYTES_PER_CONFIGURATION = 16;
+export const BYTES_PER_CONFIGURATION = 16;
 
 const WHAT = 'the valid configurations';
 const HINT = 'Reduce the model or lower maxValidConfigurations.';
