@@ -12,6 +12,7 @@ import { validateModel } from '../../../src/model/validate-model.js';
 import type { Manifest } from '../../../src/reporter/index.js';
 import { NwiseKitReporter, REPORTER_ANALYSIS_TIME_MS } from '../../../src/reporter/index.js';
 import type { RuntimeReport } from '../../../src/reports/report.js';
+import { neutralize } from '../../../src/reports/terminal.js';
 import type { CaseMeta, Handshake } from '../../../src/vitest/protocol.js';
 import { KEY, PROTOCOL } from '../../../src/vitest/protocol.js';
 import { checkout, golden, goldenRows } from '../../fixtures/models.js';
@@ -268,6 +269,51 @@ describe('NwiseKitReporter', () => {
         '    hint: Reduce the model, or raise analysisTimeMs or switch it off.\n' +
         'Raise with: new NwiseKitReporter({ limits: { analysisTimeMs: <n|null> } })\n',
     );
+  });
+
+  test('says now and then how far a long analysis is, and nothing during a short one', () => {
+    expect(report().output).not.toMatch(/enumerating|measuring/);
+    stepClock(1000);
+    const run = report([uniform('slow', 10, 3, 2)], { analysisTimeMs: null });
+    expect(run.manifest.errors).toEqual([]);
+    // Each look at the clock is a second on: a line after ten, then one every thirty.
+    const lines = run.output.split('\n').filter((line) => /enumerating|measuring/.test(line));
+    expect(lines.slice(0, 2)).toEqual([
+      'nwise-kit: 10 s, enumerating 1% of 59049 configurations, 740 valid',
+      'nwise-kit: 40 s, enumerating 5% of 59049 configurations, 2960 valid',
+    ]);
+    expect(lines.length).toBeGreaterThan(2);
+    for (const line of lines) {
+      expect(line).toMatch(/^nwise-kit: [0-9 mins]+, enumerating \d+% of 59049 configurations/);
+    }
+    // They are lines of a log: nothing is drawn over or removed.
+    const text = run.output.replaceAll('\n', '');
+    expect(neutralize(text)).toBe(text);
+  });
+
+  test('counts the time on those lines for each matrix, as its time limit is counted', () => {
+    const slow = [uniform('slow', 10, 3, 2), uniform('slower', 10, 3, 2)];
+    const following = (limits: Partial<Limits>): string[] =>
+      report(slow, limits)
+        .output.split('\n')
+        .filter((line) => /enumerating|measuring|did not finish/.test(line))
+        .map((line) => line.replace(/Matrix [0-9a-f]+/, 'Matrix'));
+    stepClock(1000);
+    // Both are stopped at twenty seconds, each after the line of its own tenth.
+    const stopped = [
+      'nwise-kit: 10 s, enumerating 1% of 59049 configurations, 740 valid',
+      'nwise-kit: Matrix: The run did not finish within 20000 ms (analysisTimeMs)',
+      '  error ANALYSIS_TIME_EXCEEDED: The run did not finish within 20000 ms (analysisTimeMs); no partial result is reported',
+    ];
+    expect(following({ analysisTimeMs: 20_000 })).toEqual([...stopped, ...stopped]);
+    // With no limit the second matrix starts again at ten seconds, then forty.
+    const lines = following({ analysisTimeMs: null });
+    const half = lines.length / 2;
+    expect(lines.slice(half)).toEqual(lines.slice(0, half));
+    expect(lines.slice(half, half + 2)).toEqual([
+      'nwise-kit: 10 s, enumerating 1% of 59049 configurations, 740 valid',
+      'nwise-kit: 40 s, enumerating 5% of 59049 configurations, 2960 valid',
+    ]);
   });
 
   test('says so when the manifest itself is too long to write', () => {

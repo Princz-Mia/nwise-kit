@@ -66,7 +66,9 @@ it is released.
   is made. When a limit stops the analysis of a matrix, the message ends
   with the reporter option that raises it, such as
   `Raise with: new NwiseKitReporter({ limits: { maxParameters: 22 } })`,
-  and a model over a limit in a test file fails with the same text.
+  and a model over a limit in a test file fails with the same text. An
+  analysis that takes longer than ten seconds writes a line that says how
+  far it is, and another every thirty seconds.
 - JSON Schemas for models, matrices, reports and suggestions.
 
 ### Changed

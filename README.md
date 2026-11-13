@@ -477,7 +477,9 @@ A matrix whose analysis stops at a limit gets no report. It is listed
 under `errors` in the manifest, the message on standard error ends with
 the reporter option that raises the limit, and the other matrices are
 reported as usual. A model over a limit in a test file fails that file
-with the same option in the message.
+with the same option in the message. An analysis that takes longer than
+ten seconds says how far it is, in a line then and every thirty seconds
+after; the time on the line is that of the matrix under way.
 
 `check` and `report` redo the analysis of a report under their own
 limits. If a model needed a limit raised in the reporter, give them the

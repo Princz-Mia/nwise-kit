@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type { Reporter, TestCase, TestModule, Vitest } from 'vitest/node';
+import { createProgress } from '../cli/progress.js';
+import { prepareMatrixInputs } from '../coverage/inputs.js';
 import { NwiseKitError } from '../errors.js';
 import type { RunFilters, TestEvidence, TestOutcome } from '../evidence/types.js';
 import { toJsonText } from '../memory.js';
 import type { Limits } from '../model/limits.js';
 import { resolveLimits } from '../model/limits.js';
 import type { RuntimeReport } from '../reports/report.js';
-import { createRuntimeReport, formatReport } from '../reports/report.js';
+import { formatReport, runtimeReportFor } from '../reports/report.js';
 import { formatMetric, neutralize, renderDiagnostic } from '../reports/terminal.js';
 import type { CaseMeta, Handshake, Registration } from '../vitest/protocol.js';
 import { isCaseMeta, KEY, PROTOCOL, raiseInReporter } from '../vitest/protocol.js';
@@ -274,25 +276,32 @@ export class NwiseKitReporter implements Reporter {
       let report: RuntimeReport;
       // A matrix that cannot be analysed or written is listed as an error; the others still are.
       try {
-        report = createRuntimeReport({
-          model: state.registration.model,
-          matrix: {
+        const inputs = prepareMatrixInputs(
+          state.registration.model,
+          {
             schemaVersion: 1,
             modelId: (state.registration.model as { id: string }).id,
             cases: state.registration.cases,
           },
-          evidence: {
-            schemaVersion: 1,
-            runId: this.runId,
-            modelHash: state.modelHash,
-            matrixHash: hash,
-            filters: this.filters,
-            infrastructureErrors: infrastructure,
-            tests: [...state.tests.values()],
-          },
-          limits: this.limits,
-          toolVersion,
-        });
+          this.limits,
+        );
+        const evidence = {
+          schemaVersion: 1,
+          runId: this.runId,
+          modelHash: state.modelHash,
+          matrixHash: hash,
+          filters: this.filters,
+          infrastructureErrors: infrastructure,
+          tests: [...state.tests.values()],
+        };
+        // A long analysis says now and then how far it is, in lines that stay.
+        // Each matrix is followed on its own, so the time on a line is the
+        // time its limit counts.
+        const progress = createProgress(
+          { stdout: () => undefined, stderr: this.write, toolVersion },
+          { enabled: true },
+        );
+        report = runtimeReportFor(inputs, evidence, toolVersion, progress.run);
         writeFileSync(join(directory, file), formatReport(report));
       } catch (error) {
         const matrix = `Matrix ${hash.slice(0, 12)}`;
