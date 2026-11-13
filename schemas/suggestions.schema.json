@@ -148,7 +148,7 @@
       "type": "boolean"
     },
     "stopReason": {
-      "enum": ["target-reached", "case-budget", "work-budget"]
+      "enum": ["target-reached", "case-budget", "work-budget", "time-limit"]
     },
     "remaining": {
       "type": "array",

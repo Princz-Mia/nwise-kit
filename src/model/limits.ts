@@ -15,7 +15,10 @@ export interface Limits {
   /** Value combinations of those sets, valid or not, held in memory. */
   readonly maxInteractionCells: number;
   readonly maxInteractions: number;
-  /** Milliseconds allowed for enumerating the model and measuring coverage; null means no time limit. */
+  /**
+   * Milliseconds allowed for a whole run: enumerating the model, measuring
+   * coverage and searching for cases. null means no time limit.
+   */
   readonly analysisTimeMs: number | null;
   /** Candidate-interaction membership checks allowed while generating suggestions; null means no limit. */
   readonly suggestionWork: number | null;
@@ -61,7 +64,7 @@ export const LIMIT_HELP: Readonly<Record<keyof Limits, string>> = Object.freeze(
   maxParameterGroups: 'Parameter sets of sizes 1 to the strength',
   maxInteractionCells: 'Value combinations of those sets, valid or not',
   maxInteractions: 'Valid interactions at the model strength; decides the report size',
-  analysisTimeMs: 'Milliseconds to enumerate the model; null for no time limit',
+  analysisTimeMs: 'Milliseconds for a whole run; null for no time limit',
   suggestionWork: 'Checks made while choosing cases; null for no limit',
 });
 

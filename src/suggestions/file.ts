@@ -101,7 +101,12 @@ function isRecommendation(value: unknown): boolean {
 }
 
 const BASES: readonly unknown[] = ['declared', 'observed', 'passed'];
-const STOP_REASONS: readonly unknown[] = ['target-reached', 'case-budget', 'work-budget'];
+const STOP_REASONS: readonly unknown[] = [
+  'target-reached',
+  'case-budget',
+  'work-budget',
+  'time-limit',
+];
 
 function isTarget(value: unknown): boolean {
   if (typeof value !== 'string') {
@@ -152,7 +157,10 @@ export function readSuggestionsFile(input: unknown, matrixHash: string): Suggest
       invalid('/basis', 'basis must be declared, observed or passed');
     }
     if (!STOP_REASONS.includes(input['stopReason'])) {
-      invalid('/stopReason', 'stopReason must be target-reached, case-budget or work-budget');
+      invalid(
+        '/stopReason',
+        'stopReason must be target-reached, case-budget, work-budget or time-limit',
+      );
     }
     if (!isTarget(input['target'])) {
       invalid('/target', 'target must be a percentage such as "100" or "99.5"');

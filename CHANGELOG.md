@@ -197,3 +197,16 @@ it is released.
   message of `ANALYSIS_TIME_EXCEEDED` now starts with
   `The run did not finish within`, where it said `Enumeration`. Without a
   time limit the clock is not read.
+- `analysisTimeMs` covers the search of `suggest`, `generate` and
+  `suggestCases` too, so it is the time limit of a whole run. A run that
+  it stops while the model is enumerated or the existing cases are
+  measured ends with `ANALYSIS_INCOMPLETE` as before. A search that it
+  stops ends with the new stop reason `time-limit` and keeps the cases
+  chosen so far, like a search that runs out of work: `generate` writes
+  the matrix and exits 1. Those cases are the first cases of the full
+  result, and how many there are depends on the speed of the machine;
+  there are none when the time is over before the first choice is made,
+  and the result is written all the same. `suggest --run` reads its
+  runtime report under a time limit of its own before the search. The
+  suggestions schema accepts the new stop reason. Looking at the clock
+  changes no choice and no work count.

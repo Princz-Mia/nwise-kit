@@ -48,7 +48,7 @@ export function measure(
  * parameter groups. A row updates each group, so the clock is looked at
  * as often for the work done as while the model is enumerated.
  */
-function addAll(
+export function addAll(
   set: CoverageSet,
   rows: Iterable<ArrayLike<number>>,
   groups: number,

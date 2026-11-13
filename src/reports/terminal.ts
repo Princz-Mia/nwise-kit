@@ -157,6 +157,7 @@ const STOP_REASONS: Readonly<Record<StopReason, string>> = {
   'target-reached': 'the target was reached',
   'case-budget': 'the case budget ran out before the target',
   'work-budget': 'the work budget ran out before the target',
+  'time-limit': 'the analysisTimeMs limit passed before the target',
 };
 
 /** The human-readable summary of a generated matrix, for standard output. */

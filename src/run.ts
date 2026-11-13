@@ -2,7 +2,8 @@ import { NwiseKitError } from './errors.js';
 
 /**
  * How much work passes between looks at the wall clock. One unit is a
- * constraint check of an assignment or an update of one parameter group.
+ * constraint check of an assignment, an update of one parameter group or
+ * a look at one group for a candidate of a search.
  */
 export const CLOCK_INTERVAL = 4096;
 
