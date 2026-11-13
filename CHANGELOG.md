@@ -94,5 +94,12 @@ it is released.
   value that JSON cannot hold, such as `NaN` or an array with a gap, is
   reported as `REPORT_INCONSISTENT` like any other that differs. A file
   longer than one text can be is refused with a message that says so.
+- The command line counts what a JSON file takes of Node's heap while it
+  reads it, the text and the values parsed from it, and stops with exit
+  code 3 once that passes a third of the heap for values that stay. A file
+  of many small values takes twenty times its size and more, and used to
+  end Node with exit code 134 and no error. The message says how far the
+  count went and gives a `NODE_OPTIONS=--max-old-space-size` value to try.
+  The count is an estimate.
 - Repeated rows no longer multiply the work of measuring coverage: each
   distinct configuration is measured once, however many rows repeat it.

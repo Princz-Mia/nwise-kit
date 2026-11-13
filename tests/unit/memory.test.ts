@@ -11,6 +11,7 @@ import { analyzeRun } from '../../src/evidence/analyze-run.js';
 import {
   allocate,
   asOneText,
+  lastingHeap,
   outOfMemory,
   requireHeap,
   requireMemory,
@@ -251,6 +252,22 @@ describe('requireHeap', () => {
         hint: `Make it shorter. ${HEAP_HINT}`,
       },
     ]);
+  });
+});
+
+describe('lastingHeap', () => {
+  test('is the limit less the 192 MiB Node keeps for new values', () => {
+    heapWith(4288 * MIB);
+    expect(lastingHeap()).toBe(4096 * MIB);
+    heapWith(256 * MIB);
+    expect(lastingHeap()).toBe(64 * MIB);
+  });
+
+  test('is a quarter of a limit too small for that', () => {
+    heapWith(255 * MIB);
+    expect(lastingHeap()).toBe((255 * MIB) / 4);
+    heapWith(112 * MIB);
+    expect(lastingHeap()).toBe(28 * MIB);
   });
 });
 

@@ -252,6 +252,20 @@ with code 3 and the diagnostic `OUTPUT_TOO_LARGE`, and no limit changes
 that. Add cases, lower the strength or use shorter names to make a report
 smaller. A file longer than that cannot be read either.
 
+The command line also counts what a JSON file takes of Node's heap while
+it reads it: the text, and the values parsed from it. Values take far more
+than the text they are written in, twenty times and more for a file of
+many small ones, so the size of a file says little. Once the count passes
+a third of the heap Node has for values that stay, which is the figure
+`--max-old-space-size` sets, reading stops with exit code 3. The other two
+thirds are for what the command builds from the file. The error says how
+far into the file the count went and gives a
+`NODE_OPTIONS=--max-old-space-size` value to try; a file whose text alone
+is too much is refused unread. This count is an estimate like the others.
+It follows how Node 24 stores values, and the share left for the command
+comes from measurements, so a file made to mislead it, or a heap of a few
+hundred megabytes or less, can still end in exit code 134.
+
 Models, matrices, reports and suggestions have JSON Schemas in [schemas/](schemas/),
 which editors can use for validation and completion. The tool checks more
 than a schema can, such as references to unknown parameters.
@@ -394,8 +408,12 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   recomputes its counts instead of trusting them, with a ceiling on the
   resources a report may ask for.
 - Reading a report someone else wrote is bounded by three things. Its
-  size: no JSON text can pass about 512 MB. The size limits, which the
-  model inside the report has to fit. And `analysisTimeMs`, which stops the
+  size: no JSON text can pass about 512 MB, and the command line stops
+  reading a file once its text and the values parsed from it are counted
+  as more than a third of Node's heap. That count is an estimate and not a
+  guarantee; the note on exit code 134 above says what it leaves open, and
+  the library functions do not make it. The size limits, which the model
+  inside the report has to fit. And `analysisTimeMs`, which stops the
   enumeration of configurations. The matrix inside may have any number of
   rows and the time limit does not cover measuring them, but a repeated
   row is measured once, so that work grows with the distinct valid
