@@ -357,6 +357,46 @@ parameters have a single value comes near 64 parameters or needs
 In the library the same names are the keys of the `limits` option, where
 no limit is `null`.
 
+What the default sizes allow, for models without constraints at strength
+2 on the reference machine of [benchmarks/](benchmarks/), each command
+run once with no `--limit` option:
+
+| Model                     | Configurations | `analyze` | `generate` | Peak memory of `generate` |
+| ------------------------- | -------------: | --------: | ---------: | ------------------------: |
+| 13 parameters of 3 values |      1,594,323 |     1.1 s |      2.6 s |                    83 MiB |
+| 14 parameters of 3 values |      4,782,969 |     3.5 s |       10 s |                   131 MiB |
+| 15 parameters of 3 values |     14,348,907 |      14 s |       42 s |                   278 MiB |
+| 24 parameters of 2 values |     16,777,216 |      35 s |      110 s |                   316 MiB |
+| 16 parameters of 3 values |     43,046,721 |      44 s |    refused |                           |
+
+The last search is over `maxValidConfigurations`; with that limit raised
+to 43046721 it took 98 s and 713 MiB. `analyze` visits every raw
+configuration and keeps none, so its memory stayed below 60 MiB in each
+of these runs, and its time grows with the configurations and the
+parameter groups: at the half a million to a million and a half
+configurations a second seen here, a model near the default
+`maxRawConfigurations` of a billion takes tens of minutes. A search also
+keeps every valid configuration, at 16 bytes each: about 320 MB at the
+default `maxValidConfigurations` of 20 million, and as much again for
+every 20 million above it. The tables that `maxInteractionCells` bounds
+take about 3 bytes a combination, 200 MB at the default.
+
+A higher strength has far more parameter groups, and the time grows with
+them. Twenty two-valued parameters at strength 4, which are 1,048,576
+configurations in 6,195 groups, took 55 s to analyse. Twenty-nine of
+them, 536,870,912 configurations in 27,840 groups, are within every
+default limit and would take about a day and a half at that rate; that
+figure is calculated and was not run. Nothing stops such a run by
+default, so set `analysisTimeMs` where a run must not take that long.
+
+No limit makes a larger model quick. Fifteen four-valued parameters
+(1,073,741,824 configurations), twenty three-valued ones (3,486,784,401)
+or ten ten-valued ones (10,000,000,000) are over the default
+`maxRawConfigurations`, and with it raised every one of those
+configurations is still visited, which takes from tens of minutes to
+hours at strength 2. Constraints lower the number of valid
+configurations, not the number that is visited.
+
 A model that is well formed but larger than the limits allow is exit code
 3 and not 2, with the error `LIMIT_EXCEEDED`. Too many parameters, and
 constraints nested too deep or with too many expressions, are found when
@@ -573,7 +613,9 @@ declarations.
 
 Analysis is exact, so its cost grows with the size of the model. On the
 reference machine, ten three-valued parameters with 1,000 rows take about
-31 ms at strength two, 84 ms at strength three and 194 ms at strength four. The method, all
+27 ms at strength two, 83 ms at strength three and 187 ms at strength
+four, and a pairwise suite for thirteen three-valued parameters, which
+have 1,594,323 configurations, is generated in 2.3 s. The method, all
 scenarios and the measured numbers are in [benchmarks/](benchmarks/);
 `npm run bench` reruns them on your machine.
 
