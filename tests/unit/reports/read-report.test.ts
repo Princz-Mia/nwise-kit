@@ -316,7 +316,7 @@ describe('readReport', () => {
 
   test('stops as incomplete when the embedded limits are too low to recompute', () => {
     const edited = stored();
-    edited.limits.maxValidConfigurations = 2;
+    edited.limits.maxInteractions = 10;
     expect(rejection(edited).code).toBe('ANALYSIS_INCOMPLETE');
   });
 
@@ -346,5 +346,11 @@ describe('readReport', () => {
       ['UNSUPPORTED_STRENGTH', '/model/strength'],
       ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
     ]);
+  });
+
+  test('reads a report whatever its limit on valid configurations, since measuring keeps none', () => {
+    const edited = stored();
+    edited.limits.maxValidConfigurations = 2;
+    expect(readReport(edited).universe.validConfigurations).toBe(6);
   });
 });

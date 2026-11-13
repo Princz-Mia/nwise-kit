@@ -136,3 +136,7 @@ it is released.
   instead of reporting `INVALID_REPORT`. A constraint nested deeper than
   500 levels, which no limit allows, is `INVALID_MODEL` whatever
   `maxConstraintDepth` is.
+- `maxValidConfigurations` applies only to a search (`suggest`, `generate`
+  and `suggestCases`), which keeps the valid configurations in memory.
+  `analyze`, `check`, `report`, `analyzeMatrix`, `analyzeRun`, `readReport`
+  and the Vitest reporter keep none and no longer stop at it.
