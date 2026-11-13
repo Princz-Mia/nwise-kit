@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { parseJson } from '../../../src/model/json.js';
 import { createSuggestionsFile, formatSuggestions } from '../../../src/suggestions/file.js';
 import { suggestCases } from '../../../src/suggestions/greedy.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
+import { failIndentedJson } from '../../support/json.js';
 
 function read(path: string): unknown {
   return parseJson(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'));
@@ -20,6 +21,29 @@ describe('suggestions file', () => {
     expect(file).toMatchObject({ schemaVersion: 1, toolVersion: '1.2.3', kind: 'suggestions' });
     expect(file.recommendations).toEqual(result.recommendations);
     expect(formatSuggestions(file).endsWith('}\n')).toBe(true);
+  });
+
+  test('reports a file too long for one text as an error with a hint', () => {
+    const result = suggestCases({ model: golden, cases: goldenRows('000', '111') });
+    const file = createSuggestionsFile(result, '1.2.3');
+    failIndentedJson();
+    let thrown: unknown;
+    try {
+      formatSuggestions(file);
+    } catch (error) {
+      thrown = error;
+    }
+    vi.restoreAllMocks();
+    expect(thrown).toMatchObject({
+      code: 'ANALYSIS_INCOMPLETE',
+      message: 'The suggestions file is too large to write as one JSON file',
+      diagnostics: [
+        {
+          code: 'OUTPUT_TOO_LARGE',
+          hint: 'No limit changes this (the ceiling is about 512 MB of text). Lower the strength or shorten names.',
+        },
+      ],
+    });
   });
 
   test.each(

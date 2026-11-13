@@ -8,7 +8,7 @@ import type { Universe } from '../../src/coverage/universe.js';
 import { buildUniverse } from '../../src/coverage/universe.js';
 import { NwiseKitError } from '../../src/errors.js';
 import { analyzeRun } from '../../src/evidence/analyze-run.js';
-import { allocate, outOfMemory, requireHeap, requireMemory } from '../../src/memory.js';
+import { allocate, outOfMemory, requireHeap, requireMemory, toJsonText } from '../../src/memory.js';
 import { matrixHash, modelHash } from '../../src/model/canonical.js';
 import { validateCases } from '../../src/model/cases.js';
 import { DEFAULT_LIMITS } from '../../src/model/limits.js';
@@ -244,6 +244,42 @@ describe('requireHeap', () => {
         hint: `Make it shorter. ${HEAP_HINT}`,
       },
     ]);
+  });
+});
+
+describe('toJsonText', () => {
+  test('writes indented JSON ending in a newline', () => {
+    expect(toJsonText({ a: [1, 'x'] }, 'The file', 'Make it smaller.')).toBe(
+      '{\n  "a": [\n    1,\n    "x"\n  ]\n}\n',
+    );
+  });
+
+  test('reports a text longer than a string can be, with what to do', () => {
+    // One megabyte shared by 600 entries: little to hold, about 600 MB to write.
+    const piece = 'x'.repeat(2 ** 20);
+    const value = Array.from({ length: 600 }, () => piece);
+    const error = rejection(() => toJsonText(value, 'The report', 'Shorten names.'));
+    expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(error.message).toBe('The report is too large to write as one JSON file');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'OUTPUT_TOO_LARGE',
+        severity: 'error',
+        message: 'The report is too large to write as one JSON file',
+        hint: 'No limit changes this (the ceiling is about 512 MB of text). Shorten names.',
+      },
+    ]);
+  });
+
+  test('passes on every other error unchanged', () => {
+    const loop: unknown[] = [];
+    loop.push(loop);
+    expect(() => toJsonText(loop, 'The file', 'Make it smaller.')).toThrow(TypeError);
+    const dive = (depth: number): number => dive(depth + 1) + 1;
+    const deep = { toJSON: () => dive(0) };
+    expect(() => toJsonText(deep, 'The file', 'Make it smaller.')).toThrow(
+      'Maximum call stack size exceeded',
+    );
   });
 });
 

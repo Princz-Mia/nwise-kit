@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
 import { parseJson } from '../../../src/model/json.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
+import { failIndentedJson } from '../../support/json.js';
 
 function read(path: string): unknown {
   return parseJson(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'));
@@ -89,5 +90,27 @@ describe('createStaticReport', () => {
     const text = formatReport(report);
     expect(text.endsWith('}\n')).toBe(true);
     expect(text).toContain('\n  "schemaVersion": 1,');
+  });
+
+  test('reports a report too long for one text as an error with a hint', () => {
+    failIndentedJson();
+    let thrown: unknown;
+    try {
+      formatReport(report);
+    } catch (error) {
+      thrown = error;
+    }
+    vi.restoreAllMocks();
+    expect(thrown).toBeInstanceOf(NwiseKitError);
+    expect(thrown).toMatchObject({
+      code: 'ANALYSIS_INCOMPLETE',
+      message: 'The report is too large to write as one JSON file',
+      diagnostics: [
+        {
+          code: 'OUTPUT_TOO_LARGE',
+          hint: 'No limit changes this (the ceiling is about 512 MB of text). Add cases, lower the strength or shorten names.',
+        },
+      ],
+    });
   });
 });

@@ -1,4 +1,5 @@
 import type { Inputs } from '../coverage/inputs.js';
+import { toJsonText } from '../memory.js';
 import { caseValues } from '../model/cases.js';
 import { matrixWithSuggestions } from '../suggestions/file.js';
 import type { Recommendation } from '../suggestions/greedy.js';
@@ -19,6 +20,7 @@ export function writeCombinedMatrix(
     values: caseValues(inputs.model, c.indices),
   }));
   const combined = matrixWithSuggestions(inputs.model.id, existing, recommendations);
-  writeOutputFile(path, `${JSON.stringify(combined, null, 2)}\n`, force);
+  const text = toJsonText(combined, 'The matrix', 'Ask for fewer new cases or shorten names.');
+  writeOutputFile(path, text, force);
   return combined.cases.length - existing.length;
 }

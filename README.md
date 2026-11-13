@@ -246,6 +246,12 @@ the interactions they leave missing. `NODE_OPTIONS=--max-old-space-size=<MiB>`
 raises that limit. The estimates are rough, so with a heap of a few hundred
 megabytes or less exit code 134 can still happen.
 
+One JSON text can hold about 512 MB. A report, a suggestions file or a
+matrix that would be longer is not written at all: the command exits with
+code 3 and the diagnostic `OUTPUT_TOO_LARGE`, and no limit changes that.
+Add cases, lower the strength or use shorter names to make a report
+smaller.
+
 Models, matrices, reports and suggestions have JSON Schemas in [schemas/](schemas/),
 which editors can use for validation and completion. The tool checks more
 than a schema can, such as references to unknown parameters.
