@@ -41,7 +41,10 @@ it is released.
   name it has in `limits`, once for each limit; `none` switches off
   `analysisTimeMs` or `suggestionWork`. `check`, `report` and
   `suggest --run` read their report under the limits given this way.
-  `nwise-kit --help` lists the limits with their defaults.
+  `nwise-kit --help` lists the limits with their defaults. An option that
+  looks like another way to set a limit, such as `--max-parameters 30`,
+  `--timeout 60` or `--limit maxParameters 30`, is refused with a hint
+  that says how to write it.
 - Vitest integration: `createMatrixSuite` from `nwise-kit/vitest` and
   `NwiseKitReporter` from `nwise-kit/reporter`, measuring observed and
   passed coverage per run with retries, skips, filters and crashes handled.

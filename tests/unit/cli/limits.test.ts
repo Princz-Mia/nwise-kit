@@ -9,6 +9,7 @@ import { exampleDir, runCli } from './helpers.js';
 const FORM =
   'Write it as <name>=<value>, such as --limit maxValidConfigurations=50000000; repeat --limit for several.';
 const KNOWN = `Known limits: ${LIMIT_NAMES.join(', ')}.`;
+const NO_ARGUMENTS = 'This command does not take positional arguments';
 
 describe('parseLimits', () => {
   test('reads each limit by name, and none as no limit', () => {
@@ -93,6 +94,47 @@ describe('nwise-kit --limit', () => {
     [
       ['--limit', 'maxConstraintDepth=501'],
       'Limit "maxConstraintDepth" may be at most 500; deeper expressions overflow the call stack',
+      undefined,
+    ],
+    // Other ways of writing a limit get the one that works as a hint.
+    [['--limit', '--force'], 'Option --limit needs a value', FORM],
+    [['--limit'], 'Option --limit needs a value', FORM],
+    [['--limit', 'maxParameters', '30'], `Unexpected argument '30'. ${NO_ARGUMENTS}`, FORM],
+    [
+      ['--max-valid-configurations', '5'],
+      "Unknown option '--max-valid-configurations'",
+      'Use --limit maxValidConfigurations=<n>.',
+    ],
+    [['--maxParameters=30'], "Unknown option '--maxParameters'", 'Use --limit maxParameters=<n>.'],
+    [
+      ['--timeout', '60'],
+      "Unknown option '--timeout'",
+      'Use --limit analysisTimeMs=<milliseconds>.',
+    ],
+    [
+      ['--time-limit=60'],
+      "Unknown option '--time-limit'",
+      'Use --limit analysisTimeMs=<milliseconds>.',
+    ],
+    [['--limit=maxParameters', '30'], `Unexpected argument '30'. ${NO_ARGUMENTS}`, FORM],
+    [['--bogus'], "Unknown option '--bogus'", undefined],
+    [['extra'], `Unexpected argument 'extra'. ${NO_ARGUMENTS}`, undefined],
+    // A hint is for the argument that is refused, not for another one further on.
+    [['-t', '5', '--timeout', '5'], "Unknown option '-t'", undefined],
+    [['--bogus', '--max-parameters', '5'], "Unknown option '--bogus'", undefined],
+    [
+      ['extra', '--limit', 'maxParameters', '30'],
+      `Unexpected argument 'extra'. ${NO_ARGUMENTS}`,
+      undefined,
+    ],
+    [
+      ['--limit', 'maxParameters=5', 'extra'],
+      `Unexpected argument 'extra'. ${NO_ARGUMENTS}`,
+      undefined,
+    ],
+    [
+      ['--limit', 'maxParameters', '--force', 'extra'],
+      `Unexpected argument 'extra'. ${NO_ARGUMENTS}`,
       undefined,
     ],
   ])('rejects %j before any file is read', (args, message, hint) => {

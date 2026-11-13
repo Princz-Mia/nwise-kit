@@ -19,6 +19,12 @@ export type OptionValues<T extends OptionTypes> = {
 export const LIMIT_FORM =
   'Write it as <name>=<value>, such as --limit maxValidConfigurations=50000000; repeat --limit for several.';
 
+/** The arguments of a command as the parser reads them one by one. */
+type Tokens = NonNullable<ReturnType<typeof parseArgs>['tokens']>;
+
+/** Options other tools have for a time limit. */
+const TIME_OPTIONS: readonly string[] = ['timeout', 'time-limit'];
+
 /**
  * Parses a command's options. Unknown options, positional arguments,
  * missing option values and repeated options are rejected rather than
@@ -44,7 +50,9 @@ export function parseOptions<T extends OptionTypes>(
       tokens: true,
     });
   } catch (error) {
-    throw invalidArguments(error instanceof Error ? error.message : String(error));
+    // Read once more without refusing anything, to see which argument was refused.
+    const { tokens } = parseArgs({ args: [...argv], options, strict: false, tokens: true });
+    throw unparsed(error, tokens, types);
   }
   const seen = new Set<string>();
   for (const token of parsed.tokens ?? []) {
@@ -56,6 +64,43 @@ export function parseOptions<T extends OptionTypes>(
     }
   }
   return parsed.values as OptionValues<T>;
+}
+
+/**
+ * The error for arguments that do not parse. The parser refuses the first
+ * argument that is wrong, so `tokens`, which holds them all, is searched
+ * for that one. Where it looks like an attempt to set a limit, the hint
+ * says how one is written.
+ */
+function unparsed(error: unknown, tokens: Tokens, types: OptionTypes): NwiseKitError {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
+  if (code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && message.includes("'--limit")) {
+    return invalidArguments('Option --limit needs a value', LIMIT_FORM);
+  }
+  if (code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+    const unknown = tokens
+      .flatMap((token) => (token.kind === 'option' ? [token.name] : []))
+      .find((name) => !Object.hasOwn(types, name));
+    return invalidArguments(message, limitInstead(unknown ?? ''));
+  }
+  if (code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+    // "--limit name value" leaves the value over as an argument of its own.
+    const before = tokens[tokens.findIndex((token) => token.kind === 'positional') - 1];
+    const split =
+      before?.kind === 'option' && before.name === 'limit' && before.value?.includes('=') === false;
+    return invalidArguments(message, split ? LIMIT_FORM : undefined);
+  }
+  return invalidArguments(message);
+}
+
+/** How to set the limit that the unknown option `name` seems to be meant for, if it is one. */
+function limitInstead(name: string): string | undefined {
+  if (TIME_OPTIONS.includes(name)) {
+    return 'Use --limit analysisTimeMs=<milliseconds>.';
+  }
+  const limit = limitNamed(name);
+  return limit === undefined ? undefined : `Use --limit ${limit}=<n>.`;
 }
 
 /** The limit that `text` names once case, "-" and "_" are ignored, if there is one. */
