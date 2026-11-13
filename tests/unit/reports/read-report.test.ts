@@ -2,12 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
 import { parseJson } from '../../../src/model/json.js';
 import type { Limits } from '../../../src/model/limits.js';
-import {
-  DEEPEST_CONSTRAINT,
-  DEFAULT_LIMITS,
-  LIMIT_NAMES,
-  NULLABLE_LIMITS,
-} from '../../../src/model/limits.js';
+import { DEEPEST_CONSTRAINT, DEFAULT_LIMITS, LIMIT_NAMES } from '../../../src/model/limits.js';
 import type { ReadReportOptions } from '../../../src/reports/read-report.js';
 import { readReport } from '../../../src/reports/read-report.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
@@ -20,6 +15,16 @@ const report = createStaticReport({
   matrix: { schemaVersion: 1, modelId: 'golden', cases: goldenRows('000', '111') },
   toolVersion: '1.2.3',
 });
+
+/** Twenty-two parameters, two more than the default limits allow, with four configurations. */
+const wide = {
+  schemaVersion: 1,
+  id: 'wide',
+  strength: 2,
+  parameters: Object.fromEntries(
+    Array.from({ length: 22 }, (_, i) => [`p${String(i)}`, i < 2 ? [0, 1] : [0]]),
+  ),
+};
 
 type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
 
@@ -278,23 +283,20 @@ describe('readReport', () => {
     );
   });
 
-  test('refuses to recompute with limits above the ceiling of the reader', () => {
+  test('reads a report made with raised limits it did not need, as it was recorded', () => {
+    const limits = { maxRawConfigurations: 5_000_000, analysisTimeMs: 600_000 };
     const raised = createStaticReport({
       model: golden,
       matrix: { schemaVersion: 1, modelId: 'golden', cases: goldenRows('000', '111') },
-      limits: { maxRawConfigurations: 5_000_000, analysisTimeMs: 600_000 },
+      limits,
       toolVersion: '1.2.3',
     });
-    const text = JSON.parse(formatReport(raised)) as unknown;
-    expect(issues(text)).toEqual([
-      ['LIMIT_TOO_HIGH', '/limits/maxRawConfigurations'],
-      ['LIMIT_TOO_HIGH', '/limits/analysisTimeMs'],
-    ]);
-    const allowed = { maxRawConfigurations: 5_000_000, analysisTimeMs: 600_000 };
-    expect(readReport(text, { maxLimits: allowed }).limits.maxRawConfigurations).toBe(5_000_000);
+    const read = readReport(JSON.parse(formatReport(raised)));
+    expect(read).toEqual(raised);
+    expect(read.limits).toEqual({ ...DEFAULT_LIMITS, ...limits });
   });
 
-  test('reads a report made without a time or work limit only when the reader allows none', () => {
+  test('reads a report made without a time or work limit, and one made with them without', () => {
     const limits = { analysisTimeMs: null, suggestionWork: null };
     const unlimited = createStaticReport({
       model: golden,
@@ -302,88 +304,164 @@ describe('readReport', () => {
       limits,
       toolVersion: '1.2.3',
     });
-    const text = JSON.parse(formatReport(unlimited)) as unknown;
+    const read = readReport(JSON.parse(formatReport(unlimited)));
+    expect(read).toEqual(unlimited);
+    expect(read.limits).toEqual({ ...DEFAULT_LIMITS, ...limits });
+    // The limits returned are the ones the report records, not the reader's.
+    expect(readReport(stored(), { limits })).toEqual(report);
+  });
+
+  test('never applies the limits a report records, however high or low', () => {
+    const high = stored();
+    Object.assign(high.limits, {
+      maxRawConfigurations: Number.MAX_SAFE_INTEGER,
+      maxParameterGroups: Number.MAX_SAFE_INTEGER,
+      maxInteractionCells: Number.MAX_SAFE_INTEGER,
+      analysisTimeMs: null,
+    });
+    expect(readReport(high)).toEqual({ ...report, limits: high.limits });
+    // Each of these would refuse the model if it were applied.
+    const low = stored();
+    Object.assign(low.limits, {
+      maxConstraintDepth: 1,
+      maxConstraintNodes: 1,
+      maxValidConfigurations: 2,
+      maxParameterGroups: 5,
+      maxInteractionCells: 1,
+    });
+    expect(readReport(low)).toEqual({ ...report, limits: low.limits });
+  });
+
+  test('returns the recorded limits in the order limits are written', () => {
+    const read = readReport(reversedKeys(stored()));
+    expect(Object.keys(read.limits)).toEqual(LIMIT_NAMES);
+    expect(formatReport(read)).toBe(formatReport(report));
+  });
+
+  test('refuses, as over a limit, a report that needed a raise until it is read with one', () => {
+    const made = createStaticReport({
+      model: wide,
+      matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
+      limits: { maxParameters: 30 },
+      toolVersion: '1.2.3',
+    });
+    const text = JSON.parse(formatReport(made)) as unknown;
     const error = rejection(text);
-    expect(error.diagnostics.map((d) => [d.code, d.path, d.message])).toEqual([
-      [
-        'LIMIT_TOO_HIGH',
-        '/limits/analysisTimeMs',
-        'The report asks for analysisTimeMs without a limit; this reader allows 30000',
-      ],
-      [
-        'LIMIT_TOO_HIGH',
-        '/limits/suggestionWork',
-        'The report asks for suggestionWork without a limit; this reader allows 20000000',
-      ],
-    ]);
-    expect(error.diagnostics.map((d) => d.hint)).toEqual([
-      'No number allows a report made without this limit. Read it with maxLimits { analysisTimeMs: null } only if you trust the report.',
-      'No number allows a report made without this limit. Read it with maxLimits { suggestionWork: null } only if you trust the report.',
-    ]);
-    // The highest number there is does not allow it either, and null for one limit allows that one.
-    const highest = Number.MAX_SAFE_INTEGER;
-    expect(
-      rejection(text, { maxLimits: { analysisTimeMs: highest, suggestionWork: highest } })
-        .diagnostics[0]?.message,
-    ).toBe(
-      `The report asks for analysisTimeMs without a limit; this reader allows ${String(highest)}`,
-    );
-    expect(issues(text, { maxLimits: { analysisTimeMs: null } })).toEqual([
-      ['LIMIT_TOO_HIGH', '/limits/suggestionWork'],
-    ]);
-    expect(readReport(text, { maxLimits: limits })).toEqual(unlimited);
-    // A reader without a time limit also reads a report that had one.
-    expect(readReport(stored(), { maxLimits: limits })).toEqual(report);
-  });
-
-  test('refuses a report that asks for more parameter groups or cells than the reader', () => {
-    const edited = stored();
-    edited.limits.maxParameterGroups = 2 ** 17 + 1;
-    edited.limits.maxInteractionCells = 2 ** 26 + 1;
-    expect(issues(edited)).toEqual([
-      ['LIMIT_TOO_HIGH', '/limits/maxParameterGroups'],
-      ['LIMIT_TOO_HIGH', '/limits/maxInteractionCells'],
-    ]);
-  });
-
-  test('says to raise the ceiling for a stored limit that is a number', () => {
-    const edited = stored();
-    edited.limits.analysisTimeMs = 30_001;
-    expect(rejection(edited).diagnostics).toMatchObject([
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.message).toBe('The model is larger than the limits allow');
+    expect(error.diagnostics).toEqual([
       {
-        message: 'The report asks for analysisTimeMs 30001; this reader allows 30000',
-        hint: 'Recomputing would use more resources than allowed. Raise maxLimits when reading only if you trust the report.',
+        code: 'TOO_MANY_PARAMETERS',
+        severity: 'error',
+        message: 'The model has 22 parameters; the limit is 20',
+        path: '/model/parameters',
+        hint: 'Raise maxParameters to at least 22, or remove parameters.',
+        limit: { name: 'maxParameters', needed: 22 },
+      },
+    ]);
+    // What the model needs is enough; the reader does not have to match the report.
+    expect(readReport(text, { limits: { maxParameters: 22 } })).toEqual(made);
+  });
+
+  test('stops as incomplete when a limit of the reader runs out part-way', () => {
+    const made = createStaticReport({
+      model: golden,
+      matrix: { schemaVersion: 1, modelId: 'golden', cases: goldenRows('000', '111') },
+      limits: { maxValidConfigurations: 5_000_000, analysisTimeMs: null, suggestionWork: null },
+      toolVersion: '1.2.3',
+    });
+    const text = JSON.parse(formatReport(made)) as unknown;
+    const error = rejection(text, { limits: { maxInteractions: 10 } });
+    expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
+      ['INTERACTIONS_EXCEEDED', undefined, { name: 'maxInteractions', needed: 12 }],
+    ]);
+  });
+
+  test('places a limit error of the embedded model where the model is in the report', () => {
+    const shallow = { limits: { maxConstraintDepth: 1 } };
+    const error = rejection(stored(), shallow);
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
+    ]);
+    // A report that is also malformed is invalid, and its limits are beside the point.
+    const broken = stored();
+    (broken.model as { strength: number }).strength = 0;
+    expect(issues(broken, shallow)).toEqual([
+      ['UNSUPPORTED_STRENGTH', '/model/strength'],
+      ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
+    ]);
+    // A diagnostic that is about no place in the model stays without a path.
+    const fewGroups = rejection(stored(), { limits: { maxParameterGroups: 5 } });
+    expect(fewGroups.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['PARAMETER_GROUPS_EXCEEDED', undefined],
+    ]);
+  });
+
+  test('passes on an error that is not its own as it is', () => {
+    const failure = new RangeError('Array buffer allocation failed');
+    const failing = Object.defineProperty(stored(), 'model', {
+      enumerable: true,
+      get: () => {
+        throw failure;
+      },
+    });
+    expect(() => readReport(failing)).toThrow(failure);
+  });
+
+  test('refuses the option that used to cap the limits of a report instead of ignoring it', () => {
+    const error = rejection(stored(), { maxLimits: { maxRawConfigurations: 5 } } as never);
+    expect(error.code).toBe('INVALID_ARGUMENTS');
+    expect(error.message).toBe(
+      'readReport takes "limits", the limits to recompute under; "maxLimits" is gone',
+    );
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'UNKNOWN_OPTION',
+        severity: 'error',
+        message: 'A report is recomputed under the limits of the reader, whatever it records',
+        hint: 'Pass the same values as "limits", or leave them out to read under the defaults.',
       },
     ]);
   });
 
-  test.each(LIMIT_NAMES.filter((name) => !NULLABLE_LIMITS.includes(name)))(
-    'refuses null as the ceiling on %s instead of reading without one',
-    (name) => {
-      const edited = stored();
-      // One more than the default ceiling, which every limit accepts as a value.
-      edited.limits[name] = (DEFAULT_LIMITS[name] ?? 0) + 1;
-      expect(issues(edited)).toEqual([['LIMIT_TOO_HIGH', `/limits/${name}`]]);
-      // The types do not allow null here, but a caller in plain JavaScript can pass it.
-      const error = rejection(edited, { maxLimits: { [name]: null } });
-      expect(error.code).toBe('INVALID_LIMITS');
-      expect(error.diagnostics.map((d) => d.message)).toEqual([
-        `Limit "${name}" must be a positive integer; only analysisTimeMs and suggestionWork may be null`,
-      ]);
-    },
-  );
-
-  test('checks the ceiling like any limits, whatever the report holds', () => {
-    const misspelt = rejection(stored(), { maxLimits: { maxRawConfiguration: 5 } as never });
+  test('checks the limits of the reader like any limits, whatever the report holds', () => {
+    const misspelt = rejection(stored(), { limits: { maxRawConfiguration: 5 } as never });
     expect(misspelt.code).toBe('INVALID_LIMITS');
     expect(misspelt.diagnostics[0]).toMatchObject({
       code: 'UNKNOWN_LIMIT',
       message: 'Unknown limit "maxRawConfiguration"',
     });
-    expect(rejection(stored(), { maxLimits: { maxInteractions: 1.5 } }).code).toBe(
+    expect(rejection(stored(), { limits: { maxInteractions: 1.5 } }).code).toBe('INVALID_LIMITS');
+    expect(rejection(stored(), { limits: { maxParameters: null } as never }).code).toBe(
       'INVALID_LIMITS',
     );
-    expect(rejection({}, { maxLimits: { analysisTimeMs: 0 } }).code).toBe('INVALID_LIMITS');
+    expect(rejection({}, { limits: { analysisTimeMs: 0 } }).code).toBe('INVALID_LIMITS');
+  });
+
+  test.each([
+    [null, 'null'],
+    [5, 'a number'],
+    [[], 'an array'],
+  ])('refuses %j as its options', (options, was) => {
+    const error = rejection(stored(), options as never);
+    expect(error.code).toBe('INVALID_ARGUMENTS');
+    expect(error.message).toBe(`The options of readReport must be an object, not ${was}`);
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'INVALID_TYPE',
+        severity: 'error',
+        message: 'readReport takes the report and, optionally, an object of options',
+        hint: 'Pass { limits } to read under other limits, or leave the options out.',
+      },
+    ]);
+  });
+
+  test('reads under the defaults when the options or their limits are left out', () => {
+    expect(readReport(stored(), undefined)).toEqual(report);
+    expect(readReport(stored(), {})).toEqual(report);
+    expect(readReport(stored(), { limits: undefined } as never)).toEqual(report);
   });
 
   test('reads back a report whose model has a constraint at the deepest nesting allowed', () => {
@@ -401,63 +479,8 @@ describe('readReport', () => {
     });
     expect(deep.universe).toMatchObject({ rawConfigurations: 8, validConfigurations: 2 });
     const text = formatReport(deep);
-    const read = readReport(parseJson(text), { maxLimits: limits });
+    const read = readReport(parseJson(text), { limits });
     // Compared as text: the comparison of the values themselves would nest as deep.
     expect(formatReport(read) === text).toBe(true);
-  });
-
-  test('stops as incomplete when the embedded limits are too low to recompute', () => {
-    const edited = stored();
-    edited.limits.maxInteractions = 10;
-    expect(rejection(edited).code).toBe('ANALYSIS_INCOMPLETE');
-  });
-
-  test('refuses, as over a limit, a model larger than the embedded limits allow', () => {
-    const fewer = stored();
-    fewer.limits.maxParameters = 2;
-    const error = rejection(fewer);
-    expect(error.code).toBe('LIMIT_EXCEEDED');
-    expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
-      ['TOO_MANY_PARAMETERS', '/model/parameters', { name: 'maxParameters', needed: 3 }],
-    ]);
-    const smaller = stored();
-    smaller.limits.maxRawConfigurations = 7;
-    expect(rejection(smaller).diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
-      [
-        'RAW_CONFIGURATIONS_EXCEEDED',
-        '/model/parameters',
-        { name: 'maxRawConfigurations', needed: 8 },
-      ],
-    ]);
-  });
-
-  test('places a limit error of the embedded model where the model is in the report', () => {
-    const shallow = stored();
-    shallow.limits.maxConstraintDepth = 1;
-    const error = rejection(shallow);
-    expect(error.code).toBe('LIMIT_EXCEEDED');
-    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
-      ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
-    ]);
-    // The same diagnostic is at the same place when the report has another error as well.
-    const broken = stored();
-    broken.limits.maxConstraintDepth = 1;
-    (broken.model as { strength: number }).strength = 0;
-    expect(issues(broken)).toEqual([
-      ['UNSUPPORTED_STRENGTH', '/model/strength'],
-      ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
-    ]);
-    // A diagnostic that is about no place in the model stays without a path.
-    const fewGroups = stored();
-    fewGroups.limits.maxParameterGroups = 5;
-    expect(rejection(fewGroups).diagnostics.map((d) => [d.code, d.path])).toEqual([
-      ['PARAMETER_GROUPS_EXCEEDED', undefined],
-    ]);
-  });
-
-  test('reads a report whatever its limit on valid configurations, since measuring keeps none', () => {
-    const edited = stored();
-    edited.limits.maxValidConfigurations = 2;
-    expect(readReport(edited).universe.validConfigurations).toBe(6);
   });
 });

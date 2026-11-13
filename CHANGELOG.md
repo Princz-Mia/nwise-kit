@@ -111,14 +111,7 @@ it is released.
 - `analysisTimeMs` and `suggestionWork` accept `null`, which means no
   limit. Reports and suggestions files then record `null`, and the `work`
   of a suggestion result has `budget: null`. The defaults are unchanged.
-  No other limit may be `null`. `readReport` refuses a report recorded
-  with `null` unless its `maxLimits` has `null` for the same limit; no
-  number is high enough. The command line cannot pass one, so `check`,
-  `report` and `suggest --run` refuse such a report.
-- The `maxLimits` of `readReport` are checked like `limits`: an unknown
-  name or a value that is not a positive whole number is refused with
-  `INVALID_LIMITS` instead of being used as it is, and only
-  `analysisTimeMs` and `suggestionWork` may be `null`.
+  No other limit may be `null`.
 - `maxConstraintDepth` may be at most 500, because deeper constraint
   expressions overflow the call stack. JSON is read up to 1,024 levels of
   nesting instead of 512, so that a report whose model has a constraint
@@ -160,6 +153,18 @@ it is released.
   `ANALYSIS_TIME_EXCEEDED`) names the limit in the same `limit` field, and
   for the first two the hint and `needed` give a value that is always
   enough.
+- `readReport` recomputes a report under the limits of the reader: its
+  new `limits` option, or the defaults. The limits a report records say
+  how it was produced. They are returned as recorded and never applied, so
+  a report cannot ask for more work than the reader allows, and a report
+  made with raised limits that its model did not need, or without a time
+  limit, reads without any option. `maxLimits` and the diagnostic
+  `LIMIT_TOO_HIGH` are gone; passing `maxLimits` is refused with
+  `INVALID_ARGUMENTS` instead of being ignored, and so are options that
+  are not an object. A report whose model is over the limits it is read
+  with is refused like the model itself would be, with `LIMIT_EXCEEDED` or
+  `ANALYSIS_INCOMPLETE`, exit code 3 from `check`, `report` and
+  `suggest --run`, which read under the default limits.
 - The limits in a report must be an object with every limit, each a value
   that limit may have. Anything else is `INVALID_REPORT` with a path under
   `/limits` and the hint to regenerate the report. `null` or a number
