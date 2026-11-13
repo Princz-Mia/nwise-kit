@@ -10,6 +10,14 @@ const WHAT = 'the valid configurations';
 const HINT = 'Reduce the model or lower maxValidConfigurations.';
 
 /**
+ * Refuses `count` kept configurations that would not fit in the machine's
+ * memory beside the `fixedBytes` the same run needs whatever it keeps.
+ */
+export function requireRoom(count: number, fixedBytes: number): void {
+  requireMemory(fixedBytes + count * BYTES_PER_CONFIGURATION, WHAT, HINT);
+}
+
+/**
  * Valid configurations in canonical order. Each is kept as its rank, its
  * position in the enumeration of the whole Cartesian product (the last
  * parameter changes fastest). A rank is below the raw configuration count,
@@ -52,8 +60,7 @@ export class ConfigurationStore {
       throw new Error('Internal error: more configurations were kept than the model has');
     }
     if (this.used === this.current.length) {
-      const kept = (this.count + this.chunkLength) * BYTES_PER_CONFIGURATION;
-      requireMemory(this.fixedBytes + kept, WHAT, HINT);
+      requireRoom(this.count + this.chunkLength, this.fixedBytes);
       this.current = allocate(WHAT, HINT, () => new Float64Array(this.chunkLength));
       this.chunks.push(this.current);
       this.used = 0;

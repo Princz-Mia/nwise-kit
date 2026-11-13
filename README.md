@@ -339,6 +339,14 @@ known the line has `<n>` in its place, or `<n|none>` for the limits on
 time and work, which can also be switched off. An error that no limit
 resolves, such as running out of memory, has no such line.
 
+The line says what the limits need, not what the machine can hold. A
+search keeps every valid configuration at 16 bytes, so one over
+2,147,483,648 of them takes 32 GiB. Started with the limits raised that
+far, a search of a model without constraints is refused at once when
+that is more than four fifths of the machine's memory. With constraints
+the number is not known beforehand, and the run stops for lack of memory
+only when the configurations it has kept no longer fit.
+
 The raw configurations stop a model long before the number of its
 parameters does. Thirty two-valued parameters already have 1,073,741,824,
 more than the default `maxRawConfigurations`, and 53 have more than can

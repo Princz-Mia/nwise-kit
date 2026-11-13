@@ -378,6 +378,27 @@ describe('an analysis that does not fit in memory', () => {
     expect(error.diagnostics[0]?.message).toContain('about 3 MiB are needed');
   });
 
+  test('is refused before any work when a model without constraints keeps too much', () => {
+    // 131,072 configurations at 16 bytes are 2 MiB, and the tables 1,734 bytes more.
+    const open = validateModel({ ...switches, constraints: [] });
+    machineWith(1.5 * MIB);
+    const now = vi.fn(() => 0);
+    const search = new Clock(1000, { now });
+    const error = rejection(() =>
+      buildUniverse(open, DEFAULT_LIMITS, { keepConfigurations: true, clock: search }),
+    );
+    expect(error.message).toBe('Not enough memory for the valid configurations');
+    expect(error.diagnostics).toMatchObject([
+      { code: 'OUT_OF_MEMORY', hint: 'Reduce the model or lower maxValidConfigurations.' },
+    ]);
+    // The whole need is named; the first chunk, where a run would stop, is about 2 MiB.
+    expect(error.diagnostics[0]?.message).toContain('about 3 MiB are needed');
+    expect(now).not.toHaveBeenCalled();
+    // Measuring keeps none of them, so the same machine is enough for it.
+    machineWith(4096);
+    expect(buildUniverse(open, DEFAULT_LIMITS).validConfigurations).toBe(131_072);
+  });
+
   test('counts the memory the rest of the run needs against every chunk', () => {
     machineWith(100);
     const store = new ConfigurationStore([2, 2], 4, 60);

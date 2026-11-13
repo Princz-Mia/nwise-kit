@@ -98,7 +98,9 @@ it is released.
   a machine that starts swapping or a crash: `ANALYSIS_INCOMPLETE` with the
   diagnostic `OUT_OF_MEMORY`, exit code 3 on the command line. Tables that
   would take more than four fifths of the machine's memory, or of its
-  container's, are refused before they are allocated. Parameter groups,
+  container's, are refused before they are allocated. So are the valid
+  configurations a search would keep, where the model has no constraints
+  and their number is therefore known before the run. Parameter groups,
   lists of missing interactions and chosen cases estimated at more than
   half of Node's heap limit are refused before they are built, because a
   full heap ends the process with exit code 134 and no error to catch; the

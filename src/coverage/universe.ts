@@ -8,7 +8,7 @@ import { limitsExceeded } from '../model/limits.js';
 import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
 import { Clock, CLOCK_INTERVAL } from '../run.js';
-import { BYTES_PER_CONFIGURATION, ConfigurationStore } from './configurations.js';
+import { BYTES_PER_CONFIGURATION, ConfigurationStore, requireRoom } from './configurations.js';
 
 /** About how much of Node's heap one parameter group takes with its tables. */
 const HEAP_BYTES_PER_GROUP = 1024;
@@ -105,9 +105,11 @@ export interface UniverseOptions {
  *
  * A model over the limits is refused before any of that work, in one
  * error that names every limit it passes and the value each needs. The
- * limit on valid configurations applies only when they are kept. Throws
- * instead of returning a partial universe when a limit is reached part-way
- * or the tables would not fit in memory.
+ * limit on valid configurations applies only when they are kept. So is
+ * one whose tables would not fit in memory, or whose kept configurations
+ * would not where the model has no constraints and their number is known.
+ * Throws instead of returning a partial universe when a limit or the
+ * memory is reached part-way.
  */
 export function buildUniverse(
   model: Model,
@@ -134,6 +136,10 @@ export function buildUniverse(
   // Each cell, valid or not, takes memory, so the tables cannot grow unnoticed.
   const tableBytes = demand.cells * BYTES_PER_CELL;
   requireMemory(tableBytes, TABLES, TABLES_HINT);
+  // Without constraints every configuration is valid, so what a search keeps is known now.
+  if (keep && model.constraints.length === 0) {
+    requireRoom(demand.raw, tableBytes);
+  }
 
   const clock = options.clock ?? new Clock(limits.analysisTimeMs);
   // The time runs from here at the latest: a model refused above costs no look at the clock.
