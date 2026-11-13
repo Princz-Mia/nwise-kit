@@ -1,6 +1,6 @@
 import { NwiseKitError } from '../errors.js';
 import type { Limits } from './limits.js';
-import { DEFAULT_LIMITS } from './limits.js';
+import { DEEPEST_CONSTRAINT, DEFAULT_LIMITS, limitsExceeded } from './limits.js';
 import { appendPointer } from './pointer.js';
 import {
   checkDomainValue,
@@ -20,7 +20,11 @@ type ModelLimits = Pick<Limits, 'maxParameters' | 'maxConstraintDepth' | 'maxCon
 
 /**
  * Validates a model as written in JSON and returns it in canonical form.
- * Every problem found is reported in one `INVALID_MODEL` error.
+ * Every problem found is reported in one `INVALID_MODEL` error. A model
+ * whose only problems are limits it passes is not invalid: it is refused
+ * with `LIMIT_EXCEEDED`, which raising those limits resolves. A limit
+ * does not end the checking, so such a model is known to be well formed
+ * and each limit is reported with the value it needs.
  */
 export function validateModel(input: unknown, limits: ModelLimits = DEFAULT_LIMITS): Model {
   const issues = new Issues();
@@ -86,8 +90,12 @@ export function validateModel(input: unknown, limits: ModelLimits = DEFAULT_LIMI
   };
 }
 
+/** The error for the problems found: over the limits when that is all that is wrong. */
 function invalid(issues: Issues): NwiseKitError {
   const n = issues.count;
+  if (n > 0 && issues.diagnostics.every((d) => d.limit !== undefined)) {
+    return limitsExceeded(issues.diagnostics);
+  }
   return new NwiseKitError(
     'INVALID_MODEL',
     `The model has ${n} error${n === 1 ? '' : 's'}`,
@@ -136,13 +144,15 @@ function checkParameters(
   }
   const names = Object.keys(value).sort(compareCodeUnits);
   if (names.length > limits.maxParameters) {
-    issues.error(
+    issues.overLimit(
       'TOO_MANY_PARAMETERS',
       '/parameters',
       `The model has ${names.length} parameters; the limit is ${limits.maxParameters}`,
+      `Raise maxParameters to at least ${names.length}, or remove parameters.`,
+      { name: 'maxParameters', needed: names.length },
     );
-    return undefined;
   }
+  // Every parameter is still checked: the model may be malformed as well.
   const before = issues.count;
   const parameters: Parameter[] = [];
   for (const name of names) {
@@ -202,8 +212,16 @@ function checkDomain(issues: Issues, value: unknown, path: string): DomainValue[
 }
 
 class ConstraintChecker {
+  /** The expressions counted so far, across all constraints. */
   private nodes = 0;
-  private reportedNodes = false;
+  /** The first expression past the limit on their number. */
+  private nodesPath: string | undefined;
+  /** How deep the constraint being checked is nested, as far as it is followed. */
+  private deepest = 0;
+  /** The first expression of that constraint past the limit on nesting. */
+  private deepPath: string | undefined;
+  /** Whether a constraint was too deep to follow, which leaves expressions uncounted. */
+  private cut = false;
   private readonly byName: ReadonlyMap<string, Parameter>;
 
   constructor(
@@ -245,35 +263,37 @@ class ConstraintChecker {
         }
         ids.add(id);
       }
+      this.deepest = 0;
+      this.deepPath = undefined;
       const rule = Object.hasOwn(item, 'rule')
         ? this.expression(item['rule'], `${path}/rule`, 1)
         : undefined;
+      this.reportDepth();
       if (rule !== undefined && typeof id === 'string') {
         constraints.push({ id, rule });
       }
     });
+    this.reportNodes();
     return this.issues.count === before ? constraints : undefined;
   }
 
+  /**
+   * Checks one expression and those inside it. Passing a limit is noted
+   * and the checking goes on, so that each limit is reported with what it
+   * needs and any other fault further in is still found. Only nesting
+   * deeper than any limit allows is not followed: it could overflow the
+   * call stack.
+   */
   private expression(value: unknown, path: string, depth: number): Expression | undefined {
+    this.deepest = Math.max(this.deepest, depth);
     if (depth > this.limits.maxConstraintDepth) {
-      this.issues.error(
-        'CONSTRAINT_TOO_DEEP',
-        path,
-        `Constraint expressions may be nested at most ${this.limits.maxConstraintDepth} levels deep`,
-      );
+      this.deepPath ??= path;
+    }
+    if (depth > DEEPEST_CONSTRAINT) {
       return undefined;
     }
     if (++this.nodes > this.limits.maxConstraintNodes) {
-      if (!this.reportedNodes) {
-        this.reportedNodes = true;
-        this.issues.error(
-          'TOO_MANY_CONSTRAINT_NODES',
-          path,
-          `Constraints may contain at most ${this.limits.maxConstraintNodes} expressions in total`,
-        );
-      }
-      return undefined;
+      this.nodesPath ??= path;
     }
     if (!isRecord(value)) {
       this.issues.error(
@@ -319,6 +339,65 @@ class ConstraintChecker {
           : { implies: [antecedent, consequent] };
       }
     }
+  }
+
+  /**
+   * Reports, once, the constraint just checked when it is nested past the
+   * limit, with the depth that is enough. Nesting deeper than any limit
+   * allows is a fault of the model instead, whatever the limit is now.
+   */
+  private reportDepth(): void {
+    if (this.deepPath === undefined) {
+      return;
+    }
+    const flatten =
+      'Nested "and" or "or" expressions can be flattened: each takes any number of operands.';
+    if (this.deepest > DEEPEST_CONSTRAINT) {
+      this.cut = true;
+      this.issues.error(
+        'CONSTRAINT_TOO_DEEP',
+        this.deepPath,
+        `The constraint is nested more than ${DEEPEST_CONSTRAINT} levels deep`,
+        `No limit allows that: maxConstraintDepth may be at most ${DEEPEST_CONSTRAINT}. ${flatten}`,
+      );
+      return;
+    }
+    this.issues.overLimit(
+      'CONSTRAINT_TOO_DEEP',
+      this.deepPath,
+      `The constraint is nested ${this.deepest} levels deep; the limit is ${this.limits.maxConstraintDepth}`,
+      `Raise maxConstraintDepth to at least ${this.deepest}. ${flatten}`,
+      { name: 'maxConstraintDepth', needed: this.deepest },
+    );
+  }
+
+  /**
+   * Reports, once, that the constraints together have more expressions
+   * than the limit, with their number. The number is not known when a
+   * constraint was too deep to follow to its end.
+   */
+  private reportNodes(): void {
+    if (this.nodesPath === undefined) {
+      return;
+    }
+    const limit = this.limits.maxConstraintNodes;
+    if (this.cut) {
+      this.issues.overLimit(
+        'TOO_MANY_CONSTRAINT_NODES',
+        this.nodesPath,
+        `The constraints contain more than ${limit} expressions in total`,
+        'Raise maxConstraintNodes, or simplify the constraints.',
+        { name: 'maxConstraintNodes' },
+      );
+      return;
+    }
+    this.issues.overLimit(
+      'TOO_MANY_CONSTRAINT_NODES',
+      this.nodesPath,
+      `The constraints contain ${this.nodes} expressions in total; the limit is ${limit}`,
+      `Raise maxConstraintNodes to at least ${this.nodes}, or simplify the constraints.`,
+      { name: 'maxConstraintNodes', needed: this.nodes },
+    );
   }
 
   private operands(

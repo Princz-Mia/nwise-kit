@@ -16,6 +16,17 @@ export class Issues {
     });
   }
 
+  /** Records an input that is well formed but larger than a limit allows. */
+  overLimit(
+    code: string,
+    path: string,
+    message: string,
+    hint: string,
+    limit: NonNullable<Diagnostic['limit']>,
+  ): void {
+    this.diagnostics.push({ code, severity: 'error', message, path, hint, limit });
+  }
+
   get count(): number {
     return this.diagnostics.length;
   }

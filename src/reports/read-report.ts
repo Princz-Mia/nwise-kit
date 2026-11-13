@@ -173,7 +173,11 @@ function aboveCeiling(key: keyof Limits, asked: number | null, allowed: number |
   };
 }
 
-/** Runs `step`, reporting embedded input errors as an invalid report at `prefix`. */
+/**
+ * Runs `step`, reporting embedded input errors as an invalid report at
+ * `prefix`. A model over the limits is not invalid and keeps its error;
+ * only its paths are moved to where the model is in the report.
+ */
 function within<T>(prefix: string, step: () => T): T {
   try {
     return step();
@@ -181,8 +185,18 @@ function within<T>(prefix: string, step: () => T): T {
     if (error instanceof NwiseKitError && EMBEDDED_ERRORS.includes(error.code)) {
       throw invalid(error.diagnostics.map((d) => ({ ...d, path: `${prefix}${d.path ?? ''}` })));
     }
+    if (error instanceof NwiseKitError && error.code === 'LIMIT_EXCEEDED') {
+      throw new NwiseKitError(error.code, error.message, error.diagnostics.map(inModel));
+    }
     throw error;
   }
+}
+
+/** A diagnostic of the embedded model with its path, if it has one, as a path in the report. */
+function inModel(diagnostic: Diagnostic): Diagnostic {
+  return diagnostic.path === undefined
+    ? diagnostic
+    : { ...diagnostic, path: `/model${diagnostic.path}` };
 }
 
 function invalid(diagnostics: readonly Diagnostic[]): NwiseKitError {

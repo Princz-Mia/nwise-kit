@@ -12,7 +12,7 @@ export const EXIT = {
   unmet: 1,
   /** Invalid arguments, model, matrix or report, an unavailable metric or an unsatisfiable model. */
   invalid: 2,
-  /** Incomplete analysis, a resource limit, an I/O failure or an internal error. */
+  /** Incomplete analysis, a model over a resource limit, an I/O failure or an internal error. */
   incomplete: 3,
 } as const;
 

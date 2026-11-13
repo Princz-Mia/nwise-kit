@@ -97,6 +97,18 @@ export function resolveLimits(overrides: Partial<Limits> = {}): Limits {
   return resolved as unknown as Limits;
 }
 
+/**
+ * The error for a model that is well formed but larger than the limits
+ * allow. Each diagnostic is one limit the model passes.
+ */
+export function limitsExceeded(diagnostics: readonly Diagnostic[]): NwiseKitError {
+  return new NwiseKitError(
+    'LIMIT_EXCEEDED',
+    'The model is larger than the limits allow',
+    diagnostics,
+  );
+}
+
 /** What is wrong with `value` as the limit `key`, or null when it is acceptable. */
 function limitProblem(key: keyof Limits, value: unknown): string | null {
   const nullable = NULLABLE_LIMITS.includes(key);

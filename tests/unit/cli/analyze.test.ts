@@ -174,6 +174,29 @@ describe('nwise-kit analyze', () => {
     expect(result.stderr).toContain('LIMIT_EXCEEDED');
   });
 
+  test('exits 3, not 2, for a valid model with more parameters than the limit', () => {
+    const parameters = Object.fromEntries(
+      Array.from({ length: 21 }, (_, i) => [`p${String(i)}`, [0]]),
+    );
+    writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'big', strength: 2, parameters }));
+    writeFileSync(cases, JSON.stringify({ schemaVersion: 1, modelId: 'big', cases: [] }));
+    const result = runCli('analyze', '--model', model, '--cases', cases);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toBe(
+      `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
+        '  error TOO_MANY_PARAMETERS: /parameters: The model has 21 parameters; the limit is 20\n' +
+        '    hint: Raise maxParameters to at least 21, or remove parameters.\n',
+    );
+    // A model that is also malformed stays invalid input, wherever the fault is.
+    for (const fault of [{ strength: 0 }, { parameters: { ...parameters, last: [] } }]) {
+      const broken = { schemaVersion: 1, id: 'big', strength: 2, parameters, ...fault };
+      writeFileSync(model, JSON.stringify(broken));
+      const invalid = runCli('analyze', '--model', model, '--cases', cases);
+      expect(invalid.code).toBe(2);
+      expect(invalid.stderr).toContain(`INVALID_MODEL: ${model}: The model has 2 errors`);
+    }
+  });
+
   test('exits 3 when an input file cannot be read', () => {
     const result = runCli('analyze', '--model', join(dir, 'absent.json'), '--cases', cases);
     expect(result.code).toBe(3);

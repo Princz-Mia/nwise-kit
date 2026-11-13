@@ -319,4 +319,32 @@ describe('readReport', () => {
     edited.limits.maxValidConfigurations = 2;
     expect(rejection(edited).code).toBe('ANALYSIS_INCOMPLETE');
   });
+
+  test('refuses, as over a limit, a model larger than the embedded limits allow', () => {
+    const fewer = stored();
+    fewer.limits.maxParameters = 2;
+    const error = rejection(fewer);
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
+      ['TOO_MANY_PARAMETERS', '/model/parameters', { name: 'maxParameters', needed: 3 }],
+    ]);
+  });
+
+  test('places a limit error of the embedded model where the model is in the report', () => {
+    const shallow = stored();
+    shallow.limits.maxConstraintDepth = 1;
+    const error = rejection(shallow);
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
+    ]);
+    // The same diagnostic is at the same place when the report has another error as well.
+    const broken = stored();
+    broken.limits.maxConstraintDepth = 1;
+    (broken.model as { strength: number }).strength = 0;
+    expect(issues(broken)).toEqual([
+      ['UNSUPPORTED_STRENGTH', '/model/strength'],
+      ['CONSTRAINT_TOO_DEEP', '/model/constraints/0/rule/implies/0'],
+    ]);
+  });
 });
