@@ -6,9 +6,21 @@ import { vi } from 'vitest';
  * left alone. Undo with `vi.restoreAllMocks()`.
  */
 export function failIndentedJson(tooLong: (value: unknown) => boolean = () => true): void {
+  failJson((value, indent) => indent !== undefined && tooLong(value));
+}
+
+/** The same for the data an HTML page embeds, which is written without indentation. */
+export function failPageData(): void {
+  failJson(
+    (value, indent) =>
+      indent === undefined && typeof value === 'object' && value !== null && 'limit' in value,
+  );
+}
+
+function failJson(tooLong: (value: unknown, indent: unknown) => boolean): void {
   const real = JSON.stringify.bind(JSON) as (...args: unknown[]) => string;
   vi.spyOn(JSON, 'stringify').mockImplementation((...args: unknown[]) => {
-    if (args[2] !== undefined && tooLong(args[0])) {
+    if (tooLong(args[0], args[2])) {
       throw new RangeError('Invalid string length');
     }
     return real(...args);

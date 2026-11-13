@@ -78,28 +78,38 @@ export function requireHeap(bytes: number, what: string, hint: string, heldBytes
 }
 
 /**
- * Serialises a value as indented JSON with a trailing newline. One text can
- * hold about 512 MB; a longer one is reported as an error that says so
- * instead of a RangeError. `what` names the output and `advice` says how to
- * make it smaller.
+ * Builds one output with `make`. One text can hold about 512 MB; a longer
+ * one is reported as an error that says so instead of a RangeError.
+ * `problem` says what is too large and `advice` how to make it smaller.
  */
-export function toJsonText(value: unknown, what: string, advice: string): string {
+export function asOneText(problem: string, advice: string, make: () => string): string {
   try {
-    return `${JSON.stringify(value, null, 2)}\n`;
+    return make();
   } catch (error) {
     if (!isAllocationFailure(error)) {
       throw error;
     }
-    const message = `${what} is too large to write as one JSON file`;
-    throw new NwiseKitError('ANALYSIS_INCOMPLETE', message, [
+    throw new NwiseKitError('ANALYSIS_INCOMPLETE', problem, [
       {
         code: 'OUTPUT_TOO_LARGE',
         severity: 'error',
-        message,
+        message: problem,
         hint: `No limit changes this (the ceiling is about 512 MB of text). ${advice}`,
       },
     ]);
   }
+}
+
+/**
+ * Serialises a value as indented JSON with a trailing newline, or reports
+ * that it is too long for one text. `what` names the output.
+ */
+export function toJsonText(value: unknown, what: string, advice: string): string {
+  return asOneText(
+    `${what} is too large to write as one JSON file`,
+    advice,
+    () => `${JSON.stringify(value, null, 2)}\n`,
+  );
 }
 
 function mebibytes(bytes: number): string {

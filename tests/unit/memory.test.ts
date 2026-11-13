@@ -8,7 +8,14 @@ import type { Universe } from '../../src/coverage/universe.js';
 import { buildUniverse } from '../../src/coverage/universe.js';
 import { NwiseKitError } from '../../src/errors.js';
 import { analyzeRun } from '../../src/evidence/analyze-run.js';
-import { allocate, outOfMemory, requireHeap, requireMemory, toJsonText } from '../../src/memory.js';
+import {
+  allocate,
+  asOneText,
+  outOfMemory,
+  requireHeap,
+  requireMemory,
+  toJsonText,
+} from '../../src/memory.js';
 import { matrixHash, modelHash } from '../../src/model/canonical.js';
 import { validateCases } from '../../src/model/cases.js';
 import { DEFAULT_LIMITS } from '../../src/model/limits.js';
@@ -244,6 +251,37 @@ describe('requireHeap', () => {
         hint: `Make it shorter. ${HEAP_HINT}`,
       },
     ]);
+  });
+});
+
+describe('asOneText', () => {
+  test('returns the text that was made', () => {
+    expect(asOneText('The page is too large', 'Make it smaller.', () => 'page')).toBe('page');
+  });
+
+  test('reports a text longer than a string can be, however it was made', () => {
+    const error = rejection(() =>
+      asOneText('The page is too large', 'Make it smaller.', () => 'x'.repeat(2 ** 30)),
+    );
+    expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(error.message).toBe('The page is too large');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'OUTPUT_TOO_LARGE',
+        severity: 'error',
+        message: 'The page is too large',
+        hint: 'No limit changes this (the ceiling is about 512 MB of text). Make it smaller.',
+      },
+    ]);
+  });
+
+  test('passes on every other error unchanged', () => {
+    const defect = new TypeError('not a function');
+    expect(() =>
+      asOneText('The page is too large', 'Make it smaller.', () => {
+        throw defect;
+      }),
+    ).toThrow(defect);
   });
 });
 

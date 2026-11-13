@@ -83,8 +83,9 @@ it is released.
   about 512 MB, fails with `ANALYSIS_INCOMPLETE` and the diagnostic
   `OUTPUT_TOO_LARGE`, exit code 3 and nothing written, instead of a
   `RangeError` that says `Invalid string length`. No limit lifts that
-  ceiling; the hint says how to make the output smaller. In the Vitest
-  reporter such a matrix is listed under `errors` in the manifest, and the
-  reports of the other matrices and the manifest are still written.
+  ceiling; the hint says how to make the output smaller. The page of
+  `report --html` is refused the same way. In the Vitest reporter such a
+  matrix is listed under `errors` in the manifest, and the reports of the
+  other matrices and the manifest are still written.
 - Repeated rows no longer multiply the work of measuring coverage: each
   distinct configuration is measured once, however many rows repeat it.
