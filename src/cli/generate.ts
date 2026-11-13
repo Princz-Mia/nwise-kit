@@ -1,5 +1,5 @@
 import { parseThreshold } from '../coverage/threshold.js';
-import { neutralize, renderDiagnostic, renderGeneration } from '../reports/terminal.js';
+import { renderDiagnostic, renderGeneration, renderWritten } from '../reports/terminal.js';
 import { suggestForInputs } from '../suggestions/greedy.js';
 import { parseOptions, parsePositiveInteger, requireOption } from './args.js';
 import { EXIT } from './exit.js';
@@ -28,7 +28,9 @@ Options:
   --help                  Show this help
 
 The matrix is written even when it falls short of the target; the exit
-code is then 1.
+code is then 1. After --max-new-cases, go on from it by passing it as
+--cases with another --out file. After a stop at a limit, raise the
+limit: under the same one, going on from the matrix may add nothing.
 `;
 
 export function generateCommand(argv: readonly string[], io: CliIo): number {
@@ -77,6 +79,6 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
   }
   writeCombinedMatrix(out, inputs, result.recommendations, force);
   io.stdout(renderGeneration(result, inputs.cases.length));
-  io.stdout(`\nMatrix written to ${neutralize(out)}\n`);
+  io.stdout(`\n${renderWritten(out, result, options.limit)}`);
   return result.targetReached ? EXIT.ok : EXIT.unmet;
 }

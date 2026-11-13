@@ -47,8 +47,16 @@ describe('nwise-kit suggest', () => {
   test('returns a partial list with exit 0, or exit 1 with --require-target', () => {
     const partial = suggest('--max-new-cases', '1');
     expect(partial.code).toBe(0);
-    expect(partial.stdout).toContain('Stopped because the case budget ran out before the target.');
+    expect(partial.stdout).toContain(
+      'Stopped because --max-new-cases was reached before the target.',
+    );
     expect(partial.stdout).toContain('Still missing: 3');
+    // A limit that stops the search is named like the option that does.
+    const short = suggest('--limit', 'suggestionWork=1', '--force');
+    expect(short.code).toBe(0);
+    expect(short.stdout).toContain(
+      'Stopped because the suggestionWork limit ran out before the target.',
+    );
 
     const required = runCli(
       'suggest',

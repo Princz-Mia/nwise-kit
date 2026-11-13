@@ -160,10 +160,11 @@ export function renderVerdict(verdict: CoverageVerdict): string {
   return `${outcome}: ${verdict.metric} coverage ${counts} ${relation} the ${verdict.threshold}% threshold\n`;
 }
 
-const STOP_REASONS: Readonly<Record<StopReason, string>> = {
+/** Why a search stopped, naming the option or the limit that stopped it. */
+export const STOP_REASONS: Readonly<Record<StopReason, string>> = {
   'target-reached': 'the target was reached',
-  'case-budget': 'the case budget ran out before the target',
-  'work-budget': 'the work budget ran out before the target',
+  'case-budget': '--max-new-cases was reached before the target',
+  'work-budget': 'the suggestionWork limit ran out before the target',
   'time-limit': 'the analysisTimeMs limit passed before the target',
 };
 
@@ -179,6 +180,43 @@ export function renderGeneration(result: SuggestionResult, existingCases: number
     lines.push(
       `Target not reached: ${STOP_REASONS[result.stopReason]}. Still missing: ${String(result.remaining.length)}`,
     );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** The option that raises the limit a search stopped at; either limit can also be switched off. */
+const STOP_LIMITS: Readonly<Partial<Record<StopReason, string>>> = {
+  'work-budget': '--limit suggestionWork=<n|none>',
+  'time-limit': '--limit analysisTimeMs=<n|none>',
+};
+
+/**
+ * Where a generated matrix was written, for standard output, and what to
+ * do when it is short of its target. A stop at a limit names the option
+ * that raises it. Going on from the matrix is not offered there: a run
+ * that starts from cases usually scores every configuration before its
+ * first choice, so under the same limit it may add nothing. A stop at
+ * --max-new-cases gets the command that goes on from the matrix as the
+ * cases of another run, which writes to a file of its own and needs the
+ * limits of this one: `limits`, each as it was given to --limit. A
+ * matrix that adds nothing says so.
+ */
+export function renderWritten(
+  path: string,
+  result: SuggestionResult,
+  limits: readonly string[] = [],
+): string {
+  const added = result.recommendations.length;
+  const lines = [
+    `${added === 0 ? 'No case was added. ' : ''}Matrix written to ${neutralize(path)}`,
+  ];
+  const raise = STOP_LIMITS[result.stopReason];
+  if (raise !== undefined) {
+    lines.push(`Raise with: ${raise}`);
+  }
+  if (result.stopReason === 'case-budget') {
+    const again = 'nwise-kit generate --model <model> --cases <this file> --out <a new file>';
+    lines.push(`To add more: ${[again, ...limits.map((limit) => `--limit ${limit}`)].join(' ')}`);
   }
   return `${lines.join('\n')}\n`;
 }

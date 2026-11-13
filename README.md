@@ -214,7 +214,19 @@ existing cases and adds only what they miss. New cases are named
 `suggested-001`, `suggested-002` and so on; they are configurations, so
 the assertions are still yours to write. It adds as many cases as the
 target needs unless you pass `--max-new-cases`, and exits 1 if the matrix
-it wrote falls short of `--target`.
+it wrote falls short of `--target`. It then says what stopped it.
+
+After `--max-new-cases`, go on from the matrix by passing it as `--cases`
+and naming another `--out` file, since an input is never written over,
+with the `--limit` options of the first run: the cases added are the ones
+that run would have chosen next. After a limit, `suggestionWork` or
+`analysisTimeMs`, it prints the option that raises it, and that is what to
+change. Going on from the matrix under the same limit may add nothing: a
+run that starts from cases usually has to score every valid configuration
+before its first choice, while the first choices of a run from scratch
+cost far less. Once the limit is high enough, a run from scratch and a
+run from the matrix end with the same cases. A matrix to which no case
+was added says so.
 
 `suggest` can write the same matrix next to its recommendations with
 `--matrix-out <file>`, and builds a suite from scratch when `--cases` is

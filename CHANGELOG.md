@@ -193,6 +193,16 @@ it is released.
   given for each limit, and `<n>` where none is known. `generate` and
   `suggest` name the model file in an error of the search, as `analyze`
   does.
+- The summary of a search that stops short names what stopped it by the
+  option or limit to change: `--max-new-cases was reached`,
+  `the suggestionWork limit ran out` or `the analysisTimeMs limit passed`,
+  where it said `case budget` and `work budget`; the HTML page says the
+  same. After a stop at a limit `generate` adds the option that raises
+  it. After `--max-new-cases` it adds how to go on from the matrix it
+  wrote: as `--cases` of another run with a new `--out` file and the
+  same `--limit` options. That is not offered after a limit, because a
+  run that starts from cases may add nothing until the limit is raised.
+  A matrix that adds nothing is announced with `No case was added`.
 - The limits in a report must be an object with every limit, each a value
   that limit may have. Anything else is `INVALID_REPORT` with a path under
   `/limits` and the hint to regenerate the report. `null` or a number
