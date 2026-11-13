@@ -4,11 +4,12 @@ import type { TestCase } from '../model/cases.js';
 import type { Limits } from '../model/limits.js';
 import type { Strength } from '../model/types.js';
 import { compareCodeUnits } from '../model/types.js';
+import type { RunOptions } from '../run.js';
+import { Clock } from '../run.js';
 import type { Interaction, Metric } from './coverage.js';
 import type { Inputs } from './inputs.js';
 import { prepareInputs } from './inputs.js';
 import { measure } from './measure.js';
-import type { UniverseOptions } from './universe.js';
 import { buildUniverse } from './universe.js';
 
 export interface AnalyzeMatrixOptions {
@@ -72,17 +73,22 @@ export function analyzeMatrix(options: AnalyzeMatrixOptions): StaticAnalysis {
   return analyzeInputs(prepareInputs(options.model, options.cases, options.limits));
 }
 
-/** Analyses inputs that are already validated. The clock is replaceable for tests. */
+/**
+ * Analyses inputs that are already validated. The time limit covers the
+ * whole of it: enumerating the model and measuring the cases.
+ */
 export function analyzeInputs(
   { model, cases, limits }: Inputs,
-  universeOptions: UniverseOptions = {},
+  run: RunOptions = {},
 ): StaticAnalysis {
   const started = performance.now();
-  const universe = buildUniverse(model, limits, universeOptions);
+  const clock = new Clock(limits.analysisTimeMs, run);
+  const universe = buildUniverse(model, limits, { clock });
 
   const declared = measure(
     universe,
     cases.map((c) => c.indices),
+    clock,
   );
 
   return {

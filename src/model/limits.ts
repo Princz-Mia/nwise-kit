@@ -15,7 +15,7 @@ export interface Limits {
   /** Value combinations of those sets, valid or not, held in memory. */
   readonly maxInteractionCells: number;
   readonly maxInteractions: number;
-  /** Milliseconds allowed for enumerating the model; null means no time limit. */
+  /** Milliseconds allowed for enumerating the model and measuring coverage; null means no time limit. */
   readonly analysisTimeMs: number | null;
   /** Candidate-interaction membership checks allowed while generating suggestions; null means no limit. */
   readonly suggestionWork: number | null;

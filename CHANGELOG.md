@@ -188,3 +188,12 @@ it is released.
   refused with `INVALID_LIMITS` wherever limits are taken. `null` used to
   end in a `TypeError`, and a number or an empty array was read as no
   limits.
+- `analysisTimeMs` covers measuring coverage as well as enumerating the
+  model: one time limit runs over both in `analyzeMatrix`, `analyzeRun`,
+  the report functions, `readReport`, the commands built on them and the
+  Vitest reporter. A matrix of many distinct rows over many parameter
+  groups could take far longer than the limit before; now it stops with
+  `ANALYSIS_INCOMPLETE` like an enumeration that takes too long. The
+  message of `ANALYSIS_TIME_EXCEEDED` now starts with
+  `The run did not finish within`, where it said `Enumeration`. Without a
+  time limit the clock is not read.

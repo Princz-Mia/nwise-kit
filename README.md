@@ -449,10 +449,11 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   guarantee; the note on exit code 134 above says what it leaves open, and
   the library functions do not make it. Your size limits, which the model
   inside the report has to fit. And your `analysisTimeMs`, which stops the
-  enumeration of configurations. The matrix inside may have any number of
-  rows and the time limit does not cover measuring them, but a repeated
-  row is measured once, so that work grows with the distinct valid
-  configurations and not with the length of the file.
+  enumeration of configurations and the measuring of the rows of the
+  matrix inside. A repeated row is measured once, so that work grows with
+  the distinct valid configurations and not with the length of the file.
+  Checking the form of the file and listing the missing interactions are
+  not timed: the size of the file and `maxInteractions` bound them.
 - Values from your files are shown as data: escaped in HTML pages, which
   also block all network access, and with control characters neutralised
   in terminal output.

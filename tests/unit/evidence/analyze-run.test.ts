@@ -1,8 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { analyzeRun } from '../../../src/evidence/analyze-run.js';
+import { analyzeInputs } from '../../../src/coverage/analyze.js';
+import { prepareInputs } from '../../../src/coverage/inputs.js';
+import { analyzeRun, analyzeRunInputs } from '../../../src/evidence/analyze-run.js';
 import { contribution } from '../../../src/evidence/lifecycle.js';
 import type { TestEvidence } from '../../../src/evidence/types.js';
+import { matrixHash, modelHash } from '../../../src/model/canonical.js';
 import { golden } from '../../fixtures/models.js';
 import { evidence, rows, testEntry } from './helpers.js';
 
@@ -151,6 +154,65 @@ describe('analyzeRun', () => {
     });
     expect(analysis.runtimeComplete).toBe(false);
     expect(analysis.metrics.passed).toBeNull();
+  });
+
+  test('stops as incomplete when the time limit passes', () => {
+    let time = 0;
+    const inputs = prepareInputs(golden, rows, { analysisTimeMs: 50 });
+    expect(() =>
+      analyzeRunInputs(inputs, evidence([testEntry(zero)]), { now: () => (time += 100) }),
+    ).toThrow('The run did not finish within 50 ms (analysisTimeMs)');
+  });
+
+  test('holds each of the three measurements to the time limit', () => {
+    // Ten switches at strength 3, and the first hundred configurations as
+    // cases that all passed, so the three measurements do the same work.
+    const names = Array.from({ length: 10 }, (_, p) => `p${String(p)}`);
+    const model = {
+      schemaVersion: 1,
+      id: 'measured',
+      strength: 3,
+      parameters: Object.fromEntries(names.map((name) => [name, [0, 1]])),
+    };
+    const cases = Array.from({ length: 100 }, (_, row) => ({
+      id: `row-${String(row)}`,
+      values: Object.fromEntries(names.map((name, p) => [name, (row >> (9 - p)) & 1])),
+    }));
+    const inputs = prepareInputs(model, cases, { analysisTimeMs: 50 });
+    const passedRun = evidence(
+      cases.map((row) => testEntry(row.id)),
+      {
+        modelHash: modelHash(inputs.model),
+        matrixHash: matrixHash(inputs.model, inputs.cases),
+      },
+    );
+    let reads = 0;
+    // The time stands still for a number of looks and has run out after them.
+    const lateAfter = (looks: number) => ({ now: () => (++reads > looks ? 1e9 : 0) });
+    const looksOf = (analyse: () => unknown): number => {
+      reads = 0;
+      analyse();
+      return reads;
+    };
+    const enumeration = looksOf(() => analyzeInputs({ ...inputs, cases: [] }, lateAfter(Infinity)));
+    const each = looksOf(() => analyzeInputs(inputs, lateAfter(Infinity))) - enumeration;
+    expect(each).toBeGreaterThan(0);
+    expect(
+      looksOf(() => {
+        const analysis = analyzeRunInputs(inputs, passedRun, lateAfter(Infinity));
+        expect(analysis.metrics.passed).toEqual(analysis.metrics.declared);
+      }),
+    ).toBe(enumeration + 3 * each);
+
+    // The time runs out at the first look of the declared and of the observed
+    // measurement, and at the last look of the passed one.
+    for (const looks of [enumeration, enumeration + each, enumeration + 3 * each - 1]) {
+      reads = 0;
+      expect(() => analyzeRunInputs(inputs, passedRun, lateAfter(looks))).toThrow(
+        'The run did not finish within 50 ms (analysisTimeMs)',
+      );
+      expect(reads).toBe(looks + 1);
+    }
   });
 
   test('merges identical repeated entries', () => {
