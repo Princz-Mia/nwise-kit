@@ -38,7 +38,7 @@ export class CoverageSet {
 
   constructor(
     private readonly universe: Universe,
-    private readonly level: Level = universe,
+    readonly level: Level = universe,
   ) {
     this.bits = allocate(
       'the coverage tables',
