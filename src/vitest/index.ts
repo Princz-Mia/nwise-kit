@@ -2,10 +2,11 @@ import { checkCasesSatisfyConstraints } from '../constraints/compile.js';
 import { NwiseKitError } from '../errors.js';
 import { matrixHash, modelHash } from '../model/canonical.js';
 import { caseValues, validateCases } from '../model/cases.js';
-import type { DomainValue } from '../model/types.js';
+import type { Limits } from '../model/limits.js';
+import type { DomainValue, Model } from '../model/types.js';
 import { validateModel } from '../model/validate-model.js';
 import type { CaseMeta, Handshake, Registration } from './protocol.js';
-import { KEY, PROTOCOL } from './protocol.js';
+import { KEY, PROTOCOL, raiseInReporter } from './protocol.js';
 
 type Vitest = typeof import('vitest');
 
@@ -64,6 +65,27 @@ export interface CreateMatrixSuiteOptions {
 }
 
 /**
+ * Validates a model under the limits of the reporter. A model over one of
+ * them is refused with the reporter option that raises it in the message,
+ * which is the part of an error a test run shows. A model with other
+ * errors as well keeps its message: raising a limit would not make it
+ * valid.
+ */
+function validateUnder(input: unknown, limits: Limits): Model {
+  try {
+    return validateModel(input, limits);
+  } catch (error) {
+    if (!(error instanceof NwiseKitError) || error.code !== 'LIMIT_EXCEEDED') {
+      throw error;
+    }
+    const raise = raiseInReporter(error.diagnostics);
+    throw raise === ''
+      ? error
+      : new NwiseKitError(error.code, `${error.message}. ${raise}`, error.diagnostics);
+  }
+}
+
+/**
  * Binds Vitest tests to the cases of a matrix. Each test receives its
  * case's values and a `cover()` checkpoint; the NwiseKit reporter turns
  * the checkpoints and the final test outcomes into observed and passed
@@ -85,7 +107,7 @@ export function createMatrixSuite(options: CreateMatrixSuiteOptions): MatrixSuit
       },
     ]);
   }
-  const model = validateModel(options.model);
+  const model = validateUnder(options.model, handshake.limits);
   const cases = validateCases(options.cases, model);
   checkCasesSatisfyConstraints(model, cases);
   const hashes = { modelHash: modelHash(model), matrixHash: matrixHash(model, cases) };

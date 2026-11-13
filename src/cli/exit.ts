@@ -1,7 +1,7 @@
 import type { Diagnostic, ErrorCode } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
 import { isAllocationFailure } from '../memory.js';
-import { NULLABLE_LIMITS } from '../model/limits.js';
+import { limitsToRaise, NULLABLE_LIMITS } from '../model/limits.js';
 import { neutralize, renderDiagnostic, renderNote } from '../reports/terminal.js';
 import { FileError } from './files.js';
 import { NO_LIMIT } from './limits.js';
@@ -61,23 +61,11 @@ export function renderError(error: unknown): string {
 
 /**
  * The line of options that raise the limits an error stopped at, or
- * nothing when it names none. Each limit gets the largest value its
- * diagnostics give as enough, and a placeholder when none of them knows
- * one. Only the `limit` field counts: a diagnostic without it, such as a
- * note of what a report records, offers no value to raise to.
+ * nothing when it names none. Each limit gets the value that is enough
+ * for it, and a placeholder when none is known.
  */
 function raiseOptions(diagnostics: readonly Diagnostic[]): string {
-  const enough = new Map<string, number | undefined>();
-  for (const { limit } of diagnostics) {
-    if (limit !== undefined) {
-      const known = enough.get(limit.name);
-      enough.set(
-        limit.name,
-        limit.needed === undefined ? known : Math.max(known ?? 0, limit.needed),
-      );
-    }
-  }
-  const options = [...enough].map(([name, needed]) => {
+  const options = [...limitsToRaise(diagnostics)].map(([name, needed]) => {
     const unknown = NULLABLE_LIMITS.some((key) => key === name) ? `<n|${NO_LIMIT}>` : '<n>';
     return `--limit ${name}=${needed === undefined ? unknown : String(needed)}`;
   });

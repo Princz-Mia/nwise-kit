@@ -126,6 +126,26 @@ export function limitsExceeded(diagnostics: readonly Diagnostic[]): NwiseKitErro
   );
 }
 
+/**
+ * The limits an error stopped at, by name, each with the largest value
+ * its diagnostics give as enough, or undefined when none of them knows
+ * one. Only the `limit` field counts: a diagnostic without it, such as a
+ * note of what a report records, offers no value to raise to.
+ */
+export function limitsToRaise(diagnostics: readonly Diagnostic[]): Map<string, number | undefined> {
+  const enough = new Map<string, number | undefined>();
+  for (const { limit } of diagnostics) {
+    if (limit !== undefined) {
+      const known = enough.get(limit.name);
+      enough.set(
+        limit.name,
+        limit.needed === undefined ? known : Math.max(known ?? 0, limit.needed),
+      );
+    }
+  }
+  return enough;
+}
+
 /** What is wrong with `value` as the limit `key`, or null when it is acceptable. */
 export function limitProblem(key: keyof Limits, value: unknown): string | null {
   const nullable = NULLABLE_LIMITS.includes(key);

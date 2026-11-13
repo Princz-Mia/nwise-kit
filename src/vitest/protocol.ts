@@ -1,7 +1,10 @@
+import type { Diagnostic } from '../errors.js';
+import type { Limits } from '../model/limits.js';
+import { limitsToRaise, NULLABLE_LIMITS } from '../model/limits.js';
 import type { DomainValue } from '../model/types.js';
 
 /** Version of the data exchanged between the adapter and the reporter. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** Key under which the reporter provides the handshake and tests store their metadata. */
 export const KEY = 'nwiseKit';
@@ -10,6 +13,8 @@ export const KEY = 'nwiseKit';
 export interface Handshake {
   readonly protocol: typeof PROTOCOL;
   readonly runId: string;
+  /** The limits of the reporter, so that a test file checks its model as the reporter will. */
+  readonly limits: Limits;
 }
 
 /** The model and matrix, sent once per test file with the first registered test. */
@@ -74,4 +79,20 @@ export function isCaseMeta(value: unknown): value is CaseMeta {
         registration !== null &&
         Array.isArray((registration as Record<string, unknown>)['cases'])))
   );
+}
+
+/**
+ * The reporter option that raises the limits an error stopped at, or
+ * nothing when it names none. In a test run the limits are set in one
+ * place, the reporter, so both sides say it the same way. A limit whose
+ * need is not known gets a placeholder.
+ */
+export function raiseInReporter(diagnostics: readonly Diagnostic[]): string {
+  const entries = [...limitsToRaise(diagnostics)].map(([name, needed]) => {
+    const unknown = NULLABLE_LIMITS.some((key) => key === name) ? '<n|null>' : '<n>';
+    return `${name}: ${needed === undefined ? unknown : String(needed)}`;
+  });
+  return entries.length === 0
+    ? ''
+    : `Raise with: new NwiseKitReporter({ limits: { ${entries.join(', ')} } })`;
 }

@@ -57,6 +57,16 @@ it is released.
   `NwiseKitReporter` from `nwise-kit/reporter`, measuring observed and
   passed coverage per run with retries, skips, filters and crashes handled.
   Supports Vitest 5.1.
+- `NwiseKitReporter` takes `limits`, the resource limits for the analysis
+  of each matrix, and `createMatrixSuite` checks its model under the same
+  limits, so a test run has one place to raise them. In the reporter
+  `analysisTimeMs` is five minutes for each matrix unless it is given,
+  because an analysis inside Vitest may not stop at Ctrl+C; `null` removes
+  the time limit. Limits that are not valid are refused when the reporter
+  is made. When a limit stops the analysis of a matrix, the message ends
+  with the reporter option that raises it, such as
+  `Raise with: new NwiseKitReporter({ limits: { maxParameters: 22 } })`,
+  and a model over a limit in a test file fails with the same text.
 - JSON Schemas for models, matrices, reports and suggestions.
 
 ### Changed
