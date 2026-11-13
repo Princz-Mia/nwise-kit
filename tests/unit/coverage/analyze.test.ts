@@ -479,8 +479,17 @@ describe('analyzeMatrix limits', () => {
     ).toBe(6);
     const error = rejection(() => suggestCases({ model: golden, cases: [], limits }));
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
-    expect(error.message).toBe('The model has more than 5 valid configurations');
-    expect(error.diagnostics[0]?.code).toBe('VALID_CONFIGURATIONS_EXCEEDED');
+    expect(error.message).toBe('The model has more than 5 valid configurations (of 8 raw)');
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'VALID_CONFIGURATIONS_EXCEEDED',
+        severity: 'error',
+        message:
+          'The model has more than 5 valid configurations (of 8 raw); no partial result is reported',
+        hint: 'Raise maxValidConfigurations; 8 is always enough. A search keeps each valid configuration at 16 bytes.',
+        limit: { name: 'maxValidConfigurations', needed: 8 },
+      },
+    ]);
     expect(
       suggestCases({ model: golden, cases: [], limits: { maxValidConfigurations: 6 } }).projected,
     ).toMatchObject({ covered: 11, total: 11 });
@@ -512,8 +521,16 @@ describe('analyzeMatrix limits', () => {
       analyzeMatrix({ model: golden, cases: [], limits: { maxInteractions: 10 } }),
     );
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
-    expect(error.diagnostics[0]?.code).toBe('INTERACTIONS_EXCEEDED');
-    // Without the constraint all 12 value combinations of the three pairs are valid.
+    // The constraint leaves 11 of the 12 value combinations of the three pairs valid.
+    expect(error.diagnostics).toEqual([
+      {
+        code: 'INTERACTIONS_EXCEEDED',
+        severity: 'error',
+        message: 'The model has more than 10 valid interactions; no partial result is reported',
+        hint: 'Raise maxInteractions; 12 is always enough. A report lists every missing interaction.',
+        limit: { name: 'maxInteractions', needed: 12 },
+      },
+    ]);
     const free = rejection(() =>
       analyzeMatrix({
         model: { ...golden, constraints: [] },
@@ -616,6 +633,7 @@ describe('analyzeMatrix limits', () => {
     expect(error.diagnostics[0]?.hint).toBe(
       'Reduce the model, or raise analysisTimeMs; null means no time limit.',
     );
+    expect(error.diagnostics[0]?.limit).toEqual({ name: 'analysisTimeMs' });
   });
 
   test('runs to the end, without reading the clock, when there is no time limit', () => {
