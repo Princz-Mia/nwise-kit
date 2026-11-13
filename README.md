@@ -187,7 +187,8 @@ make an unmet target exit 1.
 
 The time limit, `analysisTimeMs`, is 30 seconds by default and covers a
 whole run: enumerating the model, measuring the cases you have and the
-search. A run that it stops while the model is enumerated or the cases
+search. `--limit analysisTimeMs=none` removes it; [Limits](#limits) has
+the others. A run that it stops while the model is enumerated or the cases
 are measured ends with exit code 3 and writes nothing. A search that it
 stops keeps the cases chosen so far and writes its result like any other
 search that stops early. Those are the first cases of the full result, but
@@ -247,6 +248,38 @@ and the JSON report stay complete.
 | 2         | Invalid arguments, model, matrix or report, an unavailable metric, unsatisfiable model        |
 | 3         | Incomplete analysis, a model over a resource limit, an I/O failure or an internal error       |
 
+### Limits
+
+Every run is held to limits, so that a model too large to analyse exactly
+is refused with an error that says so, instead of running out of time or
+memory. `nwise-kit --help` lists them too:
+
+| Limit                    | Default  | What it bounds                                                    |
+| ------------------------ | -------- | ----------------------------------------------------------------- |
+| `maxParameters`          | 20       | Parameters in the model                                           |
+| `maxConstraintDepth`     | 32       | Nesting of one constraint (at most 500)                           |
+| `maxConstraintNodes`     | 10000    | Expressions in all constraints together                           |
+| `maxRawConfigurations`   | 1000000  | Value combinations before constraints; decides the time           |
+| `maxValidConfigurations` | 100000   | Valid configurations a search may keep; decides its memory        |
+| `maxParameterGroups`     | 131072   | Parameter sets of sizes 1 to the strength                         |
+| `maxInteractionCells`    | 67108864 | Value combinations of those sets, valid or not                    |
+| `maxInteractions`        | 500000   | Valid interactions at the model strength; decides the report size |
+| `analysisTimeMs`         | 30000    | Milliseconds for a whole run; none for no time limit              |
+| `suggestionWork`         | 20000000 | Checks made while choosing cases; none for no limit               |
+
+Every command takes `--limit <name>=<value>`, once for each limit you want
+to change. The value is a positive whole number, or `none` for the two
+limits that can be switched off. Twelve three-valued parameters, for
+example, have 531,441 valid configurations, more than a search keeps by
+default, and choosing their cases takes more work than the default allows:
+
+```bash
+node dist/cli/index.js generate --model model.json --out cases.json --limit maxValidConfigurations=531441 --limit suggestionWork=none
+```
+
+In the library the same names are the keys of the `limits` option, where
+no limit is `null`.
+
 A model that is well formed but larger than the limits allow is exit code
 3 and not 2, with the error `LIMIT_EXCEEDED`. Too many parameters, and
 constraints nested too deep or with too many expressions, are found when
@@ -267,12 +300,14 @@ configurations in memory; `analyze`, `check` and `report` do not keep them
 and are not held to it.
 
 `check`, `report` and `suggest --run` redo the analysis of the report they
-read, under the default limits and not under the limits the report
-records. A report made with raised limits reads like any other when its
-model fits the defaults. When the model needed the raise, reading stops
-with exit code 3 like the analysis of that model would, and the error also
-says which limits the report was produced with. In the library,
-`readReport` takes the `limits` to read under.
+read, under the default limits and the `--limit` options you give them,
+and not under the limits the report records. A report made with raised
+limits reads like any other when its model fits the defaults. When the
+model needed the raise, reading stops with exit code 3 like the analysis
+of that model would, and the error also says which limits the report was
+produced with: pass `check` and `report` the same `--limit` options that
+the analysis needed. In the library, `readReport` takes the `limits` to
+read under.
 
 Running out of memory is exit code 3 as well: the error names what did not
 fit and what to reduce. One case cannot be reported that way. When Node's
@@ -447,8 +482,8 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   strictly, analysis is bounded by explicit limits, and reading a report
   recomputes its counts instead of trusting them.
 - A report cannot raise limits. Reading recomputes it under the limits you
-  read it with: the defaults on the command line, and the `limits` option
-  of `readReport` in the library. The limits a report records only say how
+  read it with: the defaults and your `--limit` options on the command
+  line, and the `limits` option of `readReport` in the library. The limits a report records only say how
   it was produced. They are checked for their form and never applied, so a
   report cannot ask for more work than you allow. When reading stops at a
   limit, the error repeats what the report records as a note. Those values

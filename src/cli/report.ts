@@ -6,6 +6,7 @@ import { parseOptions, requireOption } from './args.js';
 import { EXIT } from './exit.js';
 import { checkOutputPath, inFile, readJsonFile, writeOutputFile } from './files.js';
 import type { CliIo } from './io.js';
+import { parseLimits } from './limits.js';
 
 export const REPORT_HELP = `Usage: nwise-kit report --input <report> --html <file> [--suggestions <file>] [--force]
 
@@ -13,11 +14,12 @@ Writes a self-contained HTML page for a static or runtime report that opens
 offline. Every count in the report is recomputed first.
 
 Options:
-  --input <file>        Report JSON file
-  --html <file>         Where to write the HTML page
-  --suggestions <file>  Also show recommendations for the same matrix
-  --force               Replace an existing --html file (never an input file)
-  --help                Show this help
+  --input <file>          Report JSON file
+  --html <file>           Where to write the HTML page
+  --suggestions <file>    Also show recommendations for the same matrix
+  --limit <name>=<value>  Set a resource limit; "nwise-kit --help" lists them
+  --force                 Replace an existing --html file (never an input file)
+  --help                  Show this help
 `;
 
 export function reportCommand(argv: readonly string[], io: CliIo): number {
@@ -25,6 +27,7 @@ export function reportCommand(argv: readonly string[], io: CliIo): number {
     input: 'string',
     html: 'string',
     suggestions: 'string',
+    limit: 'list',
     force: 'boolean',
     help: 'boolean',
   });
@@ -34,12 +37,13 @@ export function reportCommand(argv: readonly string[], io: CliIo): number {
   }
   const input = requireOption(options.input, 'input', 'report');
   const html = requireOption(options.html, 'html', 'report');
+  const limits = parseLimits(options.limit);
   const force = options.force === true;
   const inputs = [input, ...(options.suggestions === undefined ? [] : [options.suggestions])];
   checkOutputPath(html, inputs, force);
 
   const stored = readJsonFile(input);
-  const report = inFile(input, () => readReport(stored));
+  const report = inFile(input, () => readReport(stored, { limits }));
   const suggestionsPath = options.suggestions;
   const suggestions =
     suggestionsPath === undefined

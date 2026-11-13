@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import * as kit from '../../src/index.js';
+import { DEFAULT_LIMITS, LIMIT_HELP, LIMIT_NAMES } from '../../src/model/limits.js';
 
 const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
@@ -29,6 +30,26 @@ describe('README', () => {
   test('lists every command the CLI has', () => {
     for (const command of ['analyze', 'check', 'suggest', 'generate', 'report']) {
       expect(readme).toContain(`node dist/cli/index.js ${command} `);
+    }
+  });
+
+  test('lists every limit with its default and what it bounds', () => {
+    const rows = readme
+      .split('\n')
+      .filter((line) => line.startsWith('| `'))
+      .map((line) => line.split('|').map((cell) => cell.trim()));
+    for (const name of LIMIT_NAMES) {
+      const row = rows.filter((cells) => cells[1] === `\`${name}\``);
+      expect(row, name).toEqual([
+        // On the command line, where the table is, no limit is written "none".
+        [
+          '',
+          `\`${name}\``,
+          String(DEFAULT_LIMITS[name] ?? 'none'),
+          LIMIT_HELP[name].replace('null', 'none'),
+          '',
+        ],
+      ]);
     }
   });
 });

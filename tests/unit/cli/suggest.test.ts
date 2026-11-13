@@ -113,6 +113,11 @@ describe('nwise-kit suggest', () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('basis observed from run run-1');
     expect(result.stdout).toContain(`rerun-existing (existing: ${rows[1]?.id ?? ''}, failed)`);
+    // The limits of the command hold the reading of the run as well as the search.
+    const low = ['--limit', 'maxRawConfigurations=1', '--force'];
+    const held = suggest('--basis', 'observed', '--run', run, ...low);
+    expect(held.code).toBe(3);
+    expect(held.stderr).toContain(`LIMIT_EXCEEDED: ${run}: The model is larger than the limits`);
   });
 
   test('refuses a static report or an incomplete run as --run', () => {

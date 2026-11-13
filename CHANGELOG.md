@@ -37,6 +37,11 @@ it is released.
   documented
   exit codes, atomic writes that never replace inputs, and offline HTML
   pages.
+- `--limit <name>=<value>` on every command sets a resource limit by the
+  name it has in `limits`, once for each limit; `none` switches off
+  `analysisTimeMs` or `suggestionWork`. `check`, `report` and
+  `suggest --run` read their report under the limits given this way.
+  `nwise-kit --help` lists the limits with their defaults.
 - Vitest integration: `createMatrixSuite` from `nwise-kit/vitest` and
   `NwiseKitReporter` from `nwise-kit/reporter`, measuring observed and
   passed coverage per run with retries, skips, filters and crashes handled.
@@ -164,7 +169,8 @@ it is released.
   are not an object. A report whose model is over the limits it is read
   with is refused like the model itself would be, with `LIMIT_EXCEEDED` or
   `ANALYSIS_INCOMPLETE`, exit code 3 from `check`, `report` and
-  `suggest --run`, which read under the default limits.
+  `suggest --run`, which read under the default limits and their `--limit`
+  options.
 - When reading a report stops at a limit, the error also has a
   `REPORT_LIMITS_HIGHER` diagnostic for each limit the report was produced
   with that is higher than the reader's, with that value in the message.

@@ -6,6 +6,7 @@ import { EXIT } from './exit.js';
 import { checkOutputPath } from './files.js';
 import { loadInputs } from './inputs.js';
 import type { CliIo } from './io.js';
+import { parseLimits } from './limits.js';
 import { writeCombinedMatrix } from './matrix.js';
 
 export const GENERATE_HELP = `Usage: nwise-kit generate --model <file> --out <file> [--cases <file>] [options]
@@ -22,6 +23,7 @@ Options:
   --cases <file>          Matrix JSON file with existing test cases to keep
   --target <percent>      Coverage to reach, 0 to 100 (default: 100)
   --max-new-cases <n>     Most cases to add (default: as many as the target needs)
+  --limit <name>=<value>  Set a resource limit; "nwise-kit --help" lists them
   --force                 Replace an existing --out file (never an input file)
   --help                  Show this help
 
@@ -36,6 +38,7 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     out: 'string',
     target: 'string',
     'max-new-cases': 'string',
+    limit: 'list',
     force: 'boolean',
     help: 'boolean',
   });
@@ -52,6 +55,7 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     options['max-new-cases'] === undefined
       ? undefined
       : parsePositiveInteger(options['max-new-cases'], 'max-new-cases');
+  const limits = parseLimits(options.limit);
   const force = options.force === true;
   checkOutputPath(
     out,
@@ -59,7 +63,7 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     force,
   );
 
-  const inputs = loadInputs(modelPath, casesPath);
+  const inputs = loadInputs(modelPath, casesPath, limits);
   const result = suggestForInputs(inputs, {
     targetCoverage: target,
     // No suite needs more cases than there are valid configurations.

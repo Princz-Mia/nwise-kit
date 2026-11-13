@@ -1,23 +1,39 @@
 import { parseArgs } from 'node:util';
 import { NwiseKitError } from '../errors.js';
+import type { Limits } from '../model/limits.js';
+import { LIMIT_NAMES } from '../model/limits.js';
 import { neutralize } from '../reports/terminal.js';
 
-export type OptionTypes = Readonly<Record<string, 'string' | 'boolean'>>;
+/** An option with a value, a flag, or an option that may be given several times. */
+export type OptionTypes = Readonly<Record<string, 'string' | 'boolean' | 'list'>>;
 
 export type OptionValues<T extends OptionTypes> = {
-  readonly [K in keyof T]?: T[K] extends 'string' ? string : boolean;
+  readonly [K in keyof T]?: T[K] extends 'string'
+    ? string
+    : T[K] extends 'list'
+      ? readonly string[]
+      : boolean;
 };
+
+/** How a limit is written on the command line, for hints. */
+export const LIMIT_FORM =
+  'Write it as <name>=<value>, such as --limit maxValidConfigurations=50000000; repeat --limit for several.';
 
 /**
  * Parses a command's options. Unknown options, positional arguments,
  * missing option values and repeated options are rejected rather than
- * guessed at.
+ * guessed at. Only a list option may be given more than once.
  */
 export function parseOptions<T extends OptionTypes>(
   argv: readonly string[],
   types: T,
 ): OptionValues<T> {
-  const options = Object.fromEntries(Object.entries(types).map(([name, type]) => [name, { type }]));
+  const options = Object.fromEntries(
+    Object.entries(types).map(([name, type]) => [
+      name,
+      type === 'list' ? { type: 'string' as const, multiple: true } : { type },
+    ]),
+  );
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
@@ -32,7 +48,7 @@ export function parseOptions<T extends OptionTypes>(
   }
   const seen = new Set<string>();
   for (const token of parsed.tokens ?? []) {
-    if (token.kind === 'option') {
+    if (token.kind === 'option' && types[token.name] !== 'list') {
       if (seen.has(token.name)) {
         throw invalidArguments(`Option --${token.name} is given more than once`);
       }
@@ -40,6 +56,12 @@ export function parseOptions<T extends OptionTypes>(
     }
   }
   return parsed.values as OptionValues<T>;
+}
+
+/** The limit that `text` names once case, "-" and "_" are ignored, if there is one. */
+export function limitNamed(text: string): keyof Limits | undefined {
+  const plain = text.replace(/[-_]/g, '').toLowerCase();
+  return LIMIT_NAMES.find((name) => name.toLowerCase() === plain);
 }
 
 /** Returns a required string option or explains that it is missing. */
@@ -50,12 +72,19 @@ export function requireOption(value: string | undefined, name: string, command: 
   return value;
 }
 
-const POSITIVE_INTEGER = /^[1-9]\d*$/;
+/** A positive whole number in plain digits, of any size. */
+export const POSITIVE_INTEGER = /^[1-9]\d*$/;
+
+/** The positive whole number that `text` writes out in plain digits, if it does. */
+export function positiveInteger(text: string): number | undefined {
+  const value = Number(text);
+  return POSITIVE_INTEGER.test(text) && Number.isSafeInteger(value) ? value : undefined;
+}
 
 /** Parses the value of an option that must be a positive whole number. */
 export function parsePositiveInteger(text: string, name: string): number {
-  const value = Number(text);
-  if (!POSITIVE_INTEGER.test(text) || !Number.isSafeInteger(value)) {
+  const value = positiveInteger(text);
+  if (value === undefined) {
     throw invalidArguments(
       `Invalid --${name} "${neutralize(text)}"`,
       'Use a positive whole number.',
