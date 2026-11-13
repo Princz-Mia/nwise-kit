@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { parseJson } from '../../../src/model/json.js';
 import { readReport } from '../../../src/reports/read-report.js';
 import { exampleDir, runCli } from './helpers.js';
@@ -175,7 +175,8 @@ describe('nwise-kit analyze', () => {
     expect(result.stderr).toBe(
       `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
         '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 1048576 raw configurations; the limit is 1000000\n' +
-        '    hint: Raise maxRawConfigurations to at least 1048576, or remove parameters or values.\n',
+        '    hint: Raise maxRawConfigurations to at least 1048576, or remove parameters or values.\n' +
+        'Raise with: --limit maxRawConfigurations=1048576\n',
     );
   });
 
@@ -190,7 +191,8 @@ describe('nwise-kit analyze', () => {
     expect(result.stderr).toBe(
       `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
         '  error TOO_MANY_PARAMETERS: /parameters: The model has 21 parameters; the limit is 20\n' +
-        '    hint: Raise maxParameters to at least 21, or remove parameters.\n',
+        '    hint: Raise maxParameters to at least 21, or remove parameters.\n' +
+        'Raise with: --limit maxParameters=21\n',
     );
     // A model that is also malformed stays invalid input, wherever the fault is.
     for (const fault of [{ strength: 0 }, { parameters: { ...parameters, last: [] } }]) {
@@ -200,6 +202,33 @@ describe('nwise-kit analyze', () => {
       expect(invalid.code).toBe(2);
       expect(invalid.stderr).toContain(`INVALID_MODEL: ${model}: The model has 2 errors`);
     }
+  });
+
+  test('exits 3 at the time limit, with a hint that fits the option below it', () => {
+    // A clock that is ten milliseconds further each time it is looked at.
+    let time = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (time += 10));
+    const result = runCli(
+      'analyze',
+      '--model',
+      model,
+      '--cases',
+      cases,
+      '--limit',
+      'analysisTimeMs=1',
+    );
+    vi.restoreAllMocks();
+    const message = 'The run did not finish within 1 ms (analysisTimeMs)';
+    expect(result).toEqual({
+      code: 3,
+      stdout: '',
+      stderr:
+        `nwise-kit: ANALYSIS_INCOMPLETE: ${model}: ${message}\n` +
+        `  error ANALYSIS_TIME_EXCEEDED: ${message}; no partial result is reported\n` +
+        // Neither null, as the library writes no limit, nor none, as the option does.
+        '    hint: Reduce the model, or raise analysisTimeMs or switch it off.\n' +
+        'Raise with: --limit analysisTimeMs=<n|none>\n',
+    });
   });
 
   test('exits 3 when an input file cannot be read', () => {

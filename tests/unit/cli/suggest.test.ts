@@ -140,7 +140,41 @@ describe('nwise-kit suggest', () => {
       ),
     );
     writeFileSync(cases, JSON.stringify({ schemaVersion: 1, modelId: 'golden', cases: rows }));
-    expect(suggest('--basis', 'passed', '--run', incomplete).code).toBe(3);
+    const refused = suggest('--basis', 'passed', '--run', incomplete);
+    expect(refused.code).toBe(3);
+    // The run is at fault there, not the model, so the model file is not named.
+    expect(refused.stderr).toContain('nwise-kit: RUNTIME_INCOMPLETE: Run run-1 is incomplete\n');
+  });
+
+  test('refuses a run of another matrix without naming the model file', () => {
+    const run = join(dir, 'run.json');
+    const matrix = { schemaVersion: 1 as const, modelId: 'golden', cases: rows };
+    const complete = evidence(rows.map((row) => testEntry(row.id)));
+    writeFileSync(
+      run,
+      formatReport(
+        createRuntimeReport({ model: golden, matrix, evidence: complete, toolVersion: 'test' }),
+      ),
+    );
+    // --cases is still the matrix of the example, which is not the one that was run.
+    const result = suggest('--basis', 'observed', '--run', run);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(
+      /^nwise-kit: INVALID_EVIDENCE: The runtime evidence has \d+ errors\n/,
+    );
+    expect(result.stderr).toContain('MATRIX_HASH_MISMATCH');
+  });
+
+  test('names the model file and the option to paste when the search stops at a limit', () => {
+    const result = suggest('--limit', 'maxValidConfigurations=1');
+    expect(result.code).toBe(3);
+    const lines = result.stderr.split('\n');
+    expect(lines[0]).toBe(
+      `nwise-kit: ANALYSIS_INCOMPLETE: ${model}: The model has more than 1 valid configurations (of 8 raw)`,
+    );
+    // With constraints the count is not known, so the value is one that is always enough.
+    expect(lines.at(-2)).toBe('Raise with: --limit maxValidConfigurations=8');
+    expect(suggest('--limit', 'maxValidConfigurations=8').code).toBe(0);
   });
 
   test('builds a pairwise suite from scratch and writes it as a matrix', () => {

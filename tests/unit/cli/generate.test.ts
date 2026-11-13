@@ -104,6 +104,20 @@ describe('nwise-kit generate', () => {
     expect(writtenIds()).toHaveLength(2);
   });
 
+  test('names the model file and the option to paste when the model is over a limit', () => {
+    expect(generate('--limit', 'maxValidConfigurations=4')).toEqual({
+      code: 3,
+      stdout: '',
+      stderr:
+        `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
+        '  error VALID_CONFIGURATIONS_EXCEEDED: The model has 8 valid configurations, which a search keeps at 16 bytes each (about 1 MiB); the limit is 4\n' +
+        '    hint: Raise maxValidConfigurations to at least 8, or remove parameters or values.\n' +
+        'Raise with: --limit maxValidConfigurations=8\n',
+    });
+    expect(readdirSync(dir)).toEqual(['model.json']);
+    expect(generate('--limit', 'maxValidConfigurations=8').code).toBe(0);
+  });
+
   test('stops at a lower target', () => {
     const result = generate('--target', '50');
     expect(result.code).toBe(0);

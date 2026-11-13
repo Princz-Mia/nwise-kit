@@ -660,7 +660,7 @@ describe('analyzeMatrix limits', () => {
     expect(error.diagnostics[0]?.code).toBe('ANALYSIS_TIME_EXCEEDED');
     expect(error.message).toBe('The run did not finish within 50 ms (analysisTimeMs)');
     expect(error.diagnostics[0]?.hint).toBe(
-      'Reduce the model, or raise analysisTimeMs; null means no time limit.',
+      'Reduce the model, or raise analysisTimeMs or switch it off.',
     );
     expect(error.diagnostics[0]?.limit).toEqual({ name: 'analysisTimeMs' });
   });

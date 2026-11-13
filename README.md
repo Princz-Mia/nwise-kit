@@ -277,6 +277,19 @@ default, and choosing their cases takes more work than the default allows:
 node dist/cli/index.js generate --model model.json --out cases.json --limit maxValidConfigurations=531441 --limit suggestionWork=none
 ```
 
+A run that stops at a limit ends its error with the options that raise it,
+ready to add to the command:
+
+```
+Raise with: --limit maxRawConfigurations=1594323
+```
+
+The value is the smallest that is enough where the need was counted, and
+one that is always enough where it can only be bounded. Where neither is
+known the line has `<n>` in its place, or `<n|none>` for the time limit,
+which can also be switched off. An error that no limit resolves, such as
+running out of memory, has no such line.
+
 In the library the same names are the keys of the `limits` option, where
 no limit is `null`.
 
@@ -304,10 +317,11 @@ read, under the default limits and the `--limit` options you give them,
 and not under the limits the report records. A report made with raised
 limits reads like any other when its model fits the defaults. When the
 model needed the raise, reading stops with exit code 3 like the analysis
-of that model would, and the error also says which limits the report was
-produced with: pass `check` and `report` the same `--limit` options that
-the analysis needed. In the library, `readReport` takes the `limits` to
-read under.
+of that model would. The error also says, in lines marked `note`, which
+limits the report was produced with: its sizes when a size stopped the
+read, its time limit when the time ran out. Pass `check` and `report` the
+same `--limit` options that the analysis needed, or the ones the error
+ends with. In the library, `readReport` takes the `limits` to read under.
 
 Running out of memory is exit code 3 as well: the error names what did not
 fit and what to reduce. One case cannot be reported that way. When Node's

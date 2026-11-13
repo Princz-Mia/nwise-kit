@@ -177,12 +177,22 @@ it is released.
 - When reading a report stops at a limit, the error also has a
   `REPORT_LIMITS_HIGHER` diagnostic for each limit the report was produced
   with that is higher than the reader's, with that value in the message.
-  It is a note and has no `limit` field: what a report records of itself
-  is not checked and may be far more than its model needs, so only the
-  counts the reader took say how far to raise a limit. The limits of a
-  search, `maxValidConfigurations` and `suggestionWork`, are left out,
-  because reading does not search. An error that no limit resolves, such
-  as running out of memory, gets none.
+  It is a note, with the severity `warning` and no `limit` field: what a
+  report records of itself is not checked and may be far more than its
+  model needs, so only the counts the reader took say how far to raise a
+  limit. A read that a size stopped is told of the sizes, and one that ran
+  out of time of the time limit, not of both. The limits of a search,
+  `maxValidConfigurations` and `suggestionWork`, are left out, because
+  reading does not search. An error that no limit resolves, such as
+  running out of memory, gets none. The command line prints these as
+  `note` lines.
+- On the command line an error that names limits ends with the options
+  that raise them, such as
+  `Raise with: --limit maxRawConfigurations=1594323 --limit maxValidConfigurations=1594323`.
+  The values come from the `limit` field of the diagnostics: the largest
+  given for each limit, and `<n>` where none is known. `generate` and
+  `suggest` name the model file in an error of the search, as `analyze`
+  does.
 - The limits in a report must be an object with every limit, each a value
   that limit may have. Anything else is `INVALID_REPORT` with a path under
   `/limits` and the hint to regenerate the report. `null` or a number

@@ -81,12 +81,18 @@ export function suggestCommand(argv: readonly string[], io: CliIo): number {
   // Without --cases the search starts from an empty matrix and builds a suite from scratch.
   const inputs = loadInputs(modelPath, casesPath, limits);
   const evidence = options.run === undefined ? undefined : runEvidence(options.run, limits);
-  const result = suggestForInputs(inputs, {
-    targetCoverage: target,
-    maxNewCases,
-    basis,
-    ...(evidence === undefined ? {} : { evidence }),
-  });
+  // A model the search cannot handle is the model's doing; a run that does not fit is not.
+  const result = inFile(
+    modelPath,
+    () =>
+      suggestForInputs(inputs, {
+        targetCoverage: target,
+        maxNewCases,
+        basis,
+        ...(evidence === undefined ? {} : { evidence }),
+      }),
+    ['INVALID_EVIDENCE', 'RUNTIME_INCOMPLETE'],
+  );
 
   io.stdout(renderSuggestions(result));
   for (const diagnostic of result.diagnostics) {

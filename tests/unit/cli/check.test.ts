@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import v8 from 'node:v8';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { LIMIT_NAMES } from '../../../src/model/limits.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import { exampleDir, runCli } from './helpers.js';
 
@@ -119,25 +120,30 @@ describe('nwise-kit check', () => {
       toolVersion: '9.9.9-test',
     });
     writeFileSync(report, formatReport(wide));
-    const result = runCli(
-      'check',
-      '--input',
-      report,
-      '--metric',
-      'declared',
-      '--min-coverage',
-      '0',
-    );
-    expect(result).toEqual({
+    const check = ['check', '--input', report, '--metric', 'declared', '--min-coverage', '0'];
+    expect(runCli(...check)).toEqual({
       code: 3,
       stdout: '',
       stderr:
         `nwise-kit: LIMIT_EXCEEDED: ${report}: The model is larger than the limits allow\n` +
         '  error TOO_MANY_PARAMETERS: /model/parameters: The model has 22 parameters; the limit is 20\n' +
         '    hint: Raise maxParameters to at least 22, or remove parameters.\n' +
-        '  error REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 22; it is being read with 20\n' +
-        '    hint: This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.\n',
+        '  note REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 22; it is being read with 20\n' +
+        '    hint: This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.\n' +
+        'Raise with: --limit maxParameters=22\n',
     });
+    expect(runCli(...check, '--limit', 'maxParameters=22').code).toBe(0);
+
+    // Whatever a report records of its limits, the options to paste come from the counts taken.
+    const huge = Object.fromEntries(LIMIT_NAMES.map((name) => [name, Number.MAX_SAFE_INTEGER]));
+    const limits = { ...huge, maxConstraintDepth: 500, analysisTimeMs: null, suggestionWork: null };
+    writeFileSync(report, JSON.stringify({ ...wide, limits }));
+    const lines = runCli(...check).stderr.split('\n');
+    const notes = lines.filter((line) => line.startsWith('  note REPORT_LIMITS_HIGHER: /limits/'));
+    expect(notes).toHaveLength(7);
+    expect(lines.slice(-2)).toEqual(['Raise with: --limit maxParameters=22', '']);
+    // The read stopped at a size, so nothing is said of the time the report had.
+    expect(lines.filter((line) => line.includes('analysisTimeMs'))).toEqual([]);
   });
 
   test('exits 2 for a report whose limits were recorded by another version', () => {

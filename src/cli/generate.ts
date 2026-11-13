@@ -3,7 +3,7 @@ import { neutralize, renderDiagnostic, renderGeneration } from '../reports/termi
 import { suggestForInputs } from '../suggestions/greedy.js';
 import { parseOptions, parsePositiveInteger, requireOption } from './args.js';
 import { EXIT } from './exit.js';
-import { checkOutputPath } from './files.js';
+import { checkOutputPath, inFile } from './files.js';
 import { loadInputs } from './inputs.js';
 import type { CliIo } from './io.js';
 import { parseLimits } from './limits.js';
@@ -64,11 +64,14 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
   );
 
   const inputs = loadInputs(modelPath, casesPath, limits);
-  const result = suggestForInputs(inputs, {
-    targetCoverage: target,
-    // No suite needs more cases than there are valid configurations.
-    maxNewCases: budget ?? inputs.limits.maxValidConfigurations,
-  });
+  // What can still fail here (an unsatisfiable or oversized model) is the model's doing.
+  const result = inFile(modelPath, () =>
+    suggestForInputs(inputs, {
+      targetCoverage: target,
+      // No suite needs more cases than there are valid configurations.
+      maxNewCases: budget ?? inputs.limits.maxValidConfigurations,
+    }),
+  );
   for (const diagnostic of result.diagnostics) {
     io.stderr(renderDiagnostic(diagnostic));
   }

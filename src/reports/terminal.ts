@@ -120,13 +120,20 @@ function runLines(report: Report): string[] {
 
 /** One diagnostic as indented lines, for standard error. */
 export function renderDiagnostic(diagnostic: Diagnostic): string {
+  return labelled(diagnostic.severity, diagnostic);
+}
+
+/** A diagnostic that says more about an error without being a problem itself, in the same form. */
+export function renderNote(diagnostic: Diagnostic): string {
+  return labelled('note', diagnostic);
+}
+
+function labelled(label: string, diagnostic: Diagnostic): string {
   const where =
     diagnostic.path === undefined || diagnostic.path === ''
       ? ''
       : `${neutralize(diagnostic.path)}: `;
-  const lines = [
-    `  ${diagnostic.severity} ${diagnostic.code}: ${where}${neutralize(diagnostic.message)}`,
-  ];
+  const lines = [`  ${label} ${diagnostic.code}: ${where}${neutralize(diagnostic.message)}`];
   if (diagnostic.hint !== undefined) {
     lines.push(`    hint: ${neutralize(diagnostic.hint)}`);
   }
