@@ -123,3 +123,20 @@ it is released.
   expressions overflow the call stack. JSON is read up to 1,024 levels of
   nesting instead of 512, so that a report whose model has a constraint
   that deep can be read back.
+- A model with more parameters than `maxParameters`, a constraint nested
+  deeper than `maxConstraintDepth` or more expressions than
+  `maxConstraintNodes` is refused with `LIMIT_EXCEEDED`, exit code 3,
+  instead of `INVALID_MODEL`, exit code 2, when nothing else is wrong with
+  it. A limit no longer ends the checking of the model: one that is also
+  malformed is `INVALID_MODEL` with every problem listed, and each limit
+  is reported with the number it needs, which is the parameters, the depth
+  of the constraint or the expressions in all constraints.
+  `CONSTRAINT_TOO_DEEP` is reported once for each constraint that is too
+  deep. `readReport` passes the error on, with its paths under `/model`,
+  instead of reporting `INVALID_REPORT`. A constraint nested deeper than
+  500 levels, which no limit allows, is `INVALID_MODEL` whatever
+  `maxConstraintDepth` is.
+- `maxValidConfigurations` applies only to a search (`suggest`, `generate`
+  and `suggestCases`), which keeps the valid configurations in memory.
+  `analyze`, `check`, `report`, `analyzeMatrix`, `analyzeRun`, `readReport`
+  and the Vitest reporter keep none and no longer stop at it.

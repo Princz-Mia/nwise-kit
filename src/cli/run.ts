@@ -39,7 +39,7 @@ Exit codes:
   0  Success; any requested gate passed
   1  A coverage gate, a required suggestion target or a generation target was not met
   2  Invalid arguments or input, an unavailable metric or an unsatisfiable model
-  3  Incomplete analysis, a resource limit, an I/O failure or an internal error
+  3  Incomplete analysis, a model over a resource limit, an I/O failure or an internal error
 `;
 
 /** Runs the CLI and returns its exit code. Never throws. */
