@@ -2,10 +2,17 @@ import { createHash } from 'node:crypto';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { validateCases } from '../../../src/model/cases.js';
-import { canonicalJson, matrixHash, modelHash, sha256 } from '../../../src/model/canonical.js';
+import {
+  canonicalJson,
+  matrixHash,
+  modelHash,
+  sameJson,
+  sha256,
+} from '../../../src/model/canonical.js';
 import { parseJson } from '../../../src/model/json.js';
 import { validateModel } from '../../../src/model/validate-model.js';
 import { checkout, golden, goldenRows } from '../../fixtures/models.js';
+import { reversedKeys } from '../../support/json.js';
 
 describe('canonicalJson', () => {
   test('sorts keys by UTF-16 code units, not code points', () => {
@@ -40,6 +47,108 @@ describe('canonicalJson', () => {
       .update(Buffer.from([0xc3, 0xa9]))
       .digest('hex');
     expect(sha256('é')).toBe(utf8);
+  });
+});
+
+/** An object that fails the test when one of its members is read. */
+function untouchable(): unknown {
+  return Object.defineProperty({}, 'member', {
+    enumerable: true,
+    get: () => {
+      throw new Error('read past the first difference');
+    },
+  });
+}
+
+/** A copy of `items` with the element at `index` removed and its place left empty. */
+function gapAt(items: readonly unknown[], index: number): unknown[] {
+  const copy = new Array<unknown>(items.length);
+  items.forEach((item, i) => {
+    if (i !== index) {
+      copy[i] = item;
+    }
+  });
+  return copy;
+}
+
+describe('sameJson', () => {
+  test('agrees with comparing the canonical texts', () => {
+    fc.assert(
+      fc.property(fc.jsonValue(), fc.jsonValue(), (a, b) => {
+        expect(sameJson(a, b)).toBe(canonicalJson(a) === canonicalJson(b));
+        expect(sameJson(a, reversedKeys(a))).toBe(true);
+        expect(sameJson([a, b], [reversedKeys(a), a])).toBe(canonicalJson(a) === canonicalJson(b));
+      }),
+    );
+  });
+
+  test('ignores key order and members that are undefined, and takes -0 as 0', () => {
+    expect(sameJson({ a: 1, b: [1, { c: null }] }, { b: [1, { c: null }], a: 1 })).toBe(true);
+    expect(sameJson({ a: 1, b: undefined }, { a: 1 })).toBe(true);
+    expect(sameJson({ a: 1 }, { a: 1, b: undefined })).toBe(true);
+    expect(sameJson([-0], [0])).toBe(true);
+  });
+
+  test.each([
+    [1, '1'],
+    [null, {}],
+    [[], {}],
+    [
+      [1, 2],
+      [1, 2, 3],
+    ],
+    [
+      [1, 2],
+      [2, 1],
+    ],
+    [{ a: 1 }, { a: 2 }],
+    [{ a: 1 }, { b: 1 }],
+    [{ a: 1 }, { a: 1, b: 2 }],
+    [
+      { a: 1, b: undefined },
+      { a: 1, b: null },
+    ],
+    [{}, { toString: 1 }],
+    [{ toString: 1 }, {}],
+    // A key that every object answers to through its prototype.
+    [parseJson('{"__proto__":{}}'), { a: {} }],
+    [new Array<number>(2), [1, 2]],
+    [gapAt([1, 2, 3], 1), [1, 2, 3]],
+    [gapAt([1, null, 3], 1), [1, null, 3]],
+  ])('tells %j from %j', (a, b) => {
+    expect(sameJson(a, b)).toBe(false);
+    expect(sameJson(b, a)).toBe(false);
+  });
+
+  test('tells an array with a gap from the same array without it', () => {
+    fc.assert(
+      fc.property(fc.array(fc.jsonValue(), { minLength: 1 }), fc.nat(), (items, n) => {
+        const gapped = gapAt(items, n % items.length);
+        expect(gapped).toHaveLength(items.length);
+        expect(sameJson(gapped, items)).toBe(false);
+        expect(sameJson(items, gapped)).toBe(false);
+        expect(sameJson({ list: [gapped] }, { list: [items] })).toBe(false);
+      }),
+    );
+  });
+
+  test.each([undefined, Number.NaN, Number.POSITIVE_INFINITY, 1n, Symbol.iterator, () => 1])(
+    'never takes %s, which JSON cannot hold, as the same',
+    (value) => {
+      expect(sameJson(value, value)).toBe(false);
+      expect(sameJson([value], [value])).toBe(false);
+      expect(sameJson({ a: [value] }, { a: [value] })).toBe(false);
+      const gapped = new Array<unknown>(1);
+      expect(sameJson(gapped, gapped)).toBe(false);
+    },
+  );
+
+  test('compares lengths first and stops at the first difference', () => {
+    expect(sameJson([untouchable()], [untouchable(), 1])).toBe(false);
+    expect(sameJson([1, untouchable()], [2, untouchable()])).toBe(false);
+    expect(() => sameJson([1, untouchable()], [1, untouchable()])).toThrow(
+      'read past the first difference',
+    );
   });
 });
 

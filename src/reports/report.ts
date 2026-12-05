@@ -7,6 +7,7 @@ import type { Diagnostic } from '../errors.js';
 import type { RuntimeAnalysis } from '../evidence/analyze-run.js';
 import { analyzeRunInputs } from '../evidence/analyze-run.js';
 import type { RunEvidence, RunFilters } from '../evidence/types.js';
+import { toJsonText } from '../memory.js';
 import { modelToJson } from '../model/canonical.js';
 import type { CaseInput, MatrixInput } from '../model/cases.js';
 import { caseValues } from '../model/cases.js';
@@ -203,7 +204,10 @@ export function runtimeReportFor(
   };
 }
 
-/** Serialises a report as indented JSON with a trailing newline. */
+/**
+ * Serialises a report as indented JSON with a trailing newline. A report
+ * too long for one text is an error, not a file cut short.
+ */
 export function formatReport(report: Report): string {
-  return `${JSON.stringify(report, null, 2)}\n`;
+  return toJsonText(report, 'The report', 'Add cases, lower the strength or shorten names.');
 }

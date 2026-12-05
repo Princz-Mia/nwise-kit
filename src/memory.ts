@@ -77,6 +77,57 @@ export function requireHeap(bytes: number, what: string, hint: string, heldBytes
   }
 }
 
+/**
+ * What Node sets aside, unless told otherwise, for values that were only
+ * just made. It is part of the heap limit, and values that stay cannot use it.
+ */
+const YOUNG_HEAP_BYTES = 192 * 2 ** 20;
+
+/**
+ * About how many bytes of Node's heap are for values that stay, which is
+ * what `--max-old-space-size` sets: the limit less the part for new values,
+ * and a quarter of the limit where that would leave less.
+ */
+export function lastingHeap(): number {
+  const limit = v8.getHeapStatistics().heap_size_limit;
+  return Math.max(limit - YOUNG_HEAP_BYTES, limit / 4);
+}
+
+/**
+ * Builds one output with `make`. One text can hold about 512 MB; a longer
+ * one is reported as an error that says so instead of a RangeError.
+ * `problem` says what is too large and `advice` how to make it smaller.
+ */
+export function asOneText(problem: string, advice: string, make: () => string): string {
+  try {
+    return make();
+  } catch (error) {
+    if (!isAllocationFailure(error)) {
+      throw error;
+    }
+    throw new NwiseKitError('ANALYSIS_INCOMPLETE', problem, [
+      {
+        code: 'OUTPUT_TOO_LARGE',
+        severity: 'error',
+        message: problem,
+        hint: `No limit changes this (the ceiling is about 512 MB of text). ${advice}`,
+      },
+    ]);
+  }
+}
+
+/**
+ * Serialises a value as indented JSON with a trailing newline, or reports
+ * that it is too long for one text. `what` names the output.
+ */
+export function toJsonText(value: unknown, what: string, advice: string): string {
+  return asOneText(
+    `${what} is too large to write as one JSON file`,
+    advice,
+    () => `${JSON.stringify(value, null, 2)}\n`,
+  );
+}
+
 function mebibytes(bytes: number): string {
   return String(Math.ceil(bytes / 2 ** 20));
 }

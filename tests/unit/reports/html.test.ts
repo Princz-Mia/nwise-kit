@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { NwiseKitError } from '../../../src/errors.js';
 import {
   embedJson,
   escapeHtml,
@@ -9,6 +10,7 @@ import { createRuntimeReport, createStaticReport } from '../../../src/reports/re
 import { createSuggestionsFile } from '../../../src/suggestions/file.js';
 import { suggestCases } from '../../../src/suggestions/greedy.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
+import { failPageData } from '../../support/json.js';
 import { evidence, rows, testEntry } from '../evidence/helpers.js';
 
 const matrix = { schemaVersion: 1, modelId: 'golden', cases: goldenRows('000', '111') };
@@ -22,9 +24,41 @@ function embedded(html: string): {
   return JSON.parse(match?.[1] ?? 'null') as ReturnType<typeof embedded>;
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('renderHtml', () => {
   const report = createStaticReport({ model: golden, matrix, toolVersion: '1.2.3' });
   const html = renderHtml(report);
+
+  test('reports a page longer than a text can be, with what to do', () => {
+    failPageData();
+    let thrown: unknown;
+    try {
+      renderHtml(report);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(NwiseKitError);
+    expect(thrown).toMatchObject({
+      code: 'ANALYSIS_INCOMPLETE',
+      message: 'The HTML page is too large to write as one file',
+      diagnostics: [
+        {
+          code: 'OUTPUT_TOO_LARGE',
+          severity: 'error',
+          message: 'The HTML page is too large to write as one file',
+          hint: 'No limit changes this (the ceiling is about 512 MB of text). Use a report with fewer cases, or shorter case ids, names and values.',
+        },
+      ],
+    });
+  });
+
+  test('passes on a defect in the page unchanged', () => {
+    const broken = { ...report, groups: null } as unknown as typeof report;
+    expect(() => renderHtml(broken)).toThrow(TypeError);
+  });
 
   test('shows the same counts as the JSON report', () => {
     expect(html).toContain('declared<b>6 / 11 (54.55%)</b>');

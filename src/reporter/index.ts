@@ -4,6 +4,7 @@ import { join, relative, resolve } from 'node:path';
 import type { Reporter, TestCase, TestModule, Vitest } from 'vitest/node';
 import { NwiseKitError } from '../errors.js';
 import type { RunFilters, TestEvidence, TestOutcome } from '../evidence/types.js';
+import { toJsonText } from '../memory.js';
 import type { RuntimeReport } from '../reports/report.js';
 import { createRuntimeReport, formatReport } from '../reports/report.js';
 import { formatMetric, neutralize, renderDiagnostic } from '../reports/terminal.js';
@@ -216,7 +217,9 @@ export class NwiseKitReporter implements Reporter {
         errors.push(`Matrix ${hash.slice(0, 12)}: no test file registered its model and cases`);
         continue;
       }
+      const file = `${hash}.json`;
       let report: RuntimeReport;
+      // A matrix that cannot be analysed or written is listed as an error; the others still are.
       try {
         report = createRuntimeReport({
           model: state.registration.model,
@@ -236,6 +239,7 @@ export class NwiseKitReporter implements Reporter {
           },
           toolVersion,
         });
+        writeFileSync(join(directory, file), formatReport(report));
       } catch (error) {
         const details =
           error instanceof NwiseKitError ? error.diagnostics.map(renderDiagnostic).join('') : '';
@@ -245,8 +249,6 @@ export class NwiseKitReporter implements Reporter {
         this.write(`nwise-kit: ${neutralize(errors.at(-1) ?? '')}\n${details}`);
         continue;
       }
-      const file = `${hash}.json`;
-      writeFileSync(join(directory, file), formatReport(report));
       entries.push({
         modelId: report.model.id,
         matrixHash: hash,
@@ -258,7 +260,10 @@ export class NwiseKitReporter implements Reporter {
       );
     }
     const manifest: Manifest = { schemaVersion: 1, runId: this.runId, reports: entries, errors };
-    writeFileSync(join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    writeFileSync(
+      join(directory, 'manifest.json'),
+      toJsonText(manifest, 'The manifest', 'Run fewer matrices at once.'),
+    );
     this.write(
       `nwise-kit: runtime reports in ${neutralize(relative(process.cwd(), directory) || '.')}\n`,
     );

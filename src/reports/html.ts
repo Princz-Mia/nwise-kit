@@ -1,4 +1,5 @@
 import type { Metric } from '../coverage/coverage.js';
+import { asOneText } from '../memory.js';
 import type { SuggestionsFile } from '../suggestions/file.js';
 import type { Report, ReportInteraction } from './report.js';
 
@@ -200,6 +201,14 @@ ${suggestions.recommendations
  * request. All user-supplied text is escaped.
  */
 export function renderHtml(report: Report, suggestions?: SuggestionsFile): string {
+  return asOneText(
+    'The HTML page is too large to write as one file',
+    'Use a report with fewer cases, or shorter case ids, names and values.',
+    () => page(report, suggestions),
+  );
+}
+
+function page(report: Report, suggestions?: SuggestionsFile): string {
   const metrics = (['declared', 'observed', 'passed'] as const).map(
     (name) => [name, report.metrics[name]] as const,
   );
