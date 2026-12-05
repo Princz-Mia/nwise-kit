@@ -1,9 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, test, vi } from 'vitest';
+import { prepareInputs } from '../../../src/coverage/inputs.js';
 import { parseJson } from '../../../src/model/json.js';
-import { createSuggestionsFile, formatSuggestions } from '../../../src/suggestions/file.js';
-import { suggestCases } from '../../../src/suggestions/greedy.js';
+import { renderGeneration, renderSuggestions } from '../../../src/reports/terminal.js';
+import {
+  createSuggestionsFile,
+  formatSuggestions,
+  readSuggestionsFile,
+} from '../../../src/suggestions/file.js';
+import { suggestCases, suggestForInputs } from '../../../src/suggestions/greedy.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
 import { failIndentedJson } from '../../support/json.js';
 
@@ -62,6 +68,23 @@ describe('suggestions file', () => {
     expect(schema(written)).toBe(true);
     expect(schema({ ...written, work: { used: 23, budget: 0 } })).toBe(false);
     expect(schema({ ...written, limits: { ...written.limits, maxParameters: null } })).toBe(false);
+  });
+
+  test('records a search that stopped at the time limit, and says so in the summaries', () => {
+    let time = 0;
+    const inputs = prepareInputs(golden, goldenRows('000', '111'), { analysisTimeMs: 3 });
+    const result = suggestForInputs(inputs, {}, { now: () => time++ });
+    expect(result.stopReason).toBe('time-limit');
+    const file = createSuggestionsFile(result, '1.2.3');
+    const written: unknown = JSON.parse(formatSuggestions(file));
+    expect(schema(written)).toBe(true);
+    expect(readSuggestionsFile(written, file.matrixHash)).toEqual(file);
+    expect(renderSuggestions(result)).toContain(
+      'Stopped because the analysisTimeMs limit passed before the target.',
+    );
+    expect(renderGeneration(result, 2)).toContain(
+      'Target not reached: the analysisTimeMs limit passed before the target. Still missing: 1',
+    );
   });
 
   test.each(

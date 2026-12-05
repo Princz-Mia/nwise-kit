@@ -5,6 +5,7 @@ import { prepareMatrix, prepareModel } from '../coverage/inputs.js';
 import type { Limits } from '../model/limits.js';
 import { LIMIT_NAMES, limitProblem, resolveLimits } from '../model/limits.js';
 import { checkIdentifier, checkObject, describe, isRecord, Issues } from '../model/shape.js';
+import type { RunOptions } from '../run.js';
 import type { Report } from './report.js';
 import { REPORT_SCHEMA_VERSION, runtimeReportFor, staticReportFor } from './report.js';
 
@@ -96,6 +97,15 @@ export interface ReadReportOptions {
  * the report came from.
  */
 export function readReport(input: unknown, options: ReadReportOptions = {}): Report {
+  return readReportWith(input, options, {});
+}
+
+/** Reads a report like `readReport`, with what the package itself may set for the run. */
+export function readReportWith(
+  input: unknown,
+  options: ReadReportOptions,
+  run: RunOptions,
+): Report {
   const limits = readerLimits(options);
   const issues = new Issues();
   const runtime =
@@ -137,7 +147,7 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
   }
   const stored = inOrder(input['limits'] as Limits);
 
-  const fresh = recompute(input, limits, stored);
+  const fresh = recompute(input, limits, stored, run);
   // Compared value by value: the lists can be too long to write out as text twice.
   const mismatches: Diagnostic[] = DERIVED_KEYS.filter(
     (key) => !sameJson(input[key], (fresh as unknown as Record<string, unknown>)[key]),
@@ -218,16 +228,23 @@ function inOrder(limits: Limits): Limits {
 }
 
 /** Recomputes a report from the inputs it embeds, under the limits of the reader. */
-function recompute(input: Record<string, unknown>, limits: Limits, stored: Limits): Report {
+function recompute(
+  input: Record<string, unknown>,
+  limits: Limits,
+  stored: Limits,
+  run: RunOptions,
+): Report {
   try {
     const { model } = within('/model', () => prepareModel(input['model'], limits));
     const cases = within('/matrix', () => prepareMatrix(model, input['matrix']));
     const inputs = { model, cases, limits };
     const toolVersion = input['toolVersion'] as string;
     if (input['kind'] === 'runtime') {
-      return within('/evidence', () => runtimeReportFor(inputs, input['evidence'], toolVersion));
+      return within('/evidence', () =>
+        runtimeReportFor(inputs, input['evidence'], toolVersion, run),
+      );
     }
-    return within('/model', () => staticReportFor(inputs, toolVersion));
+    return within('/model', () => staticReportFor(inputs, toolVersion, run));
   } catch (error) {
     if (error instanceof NwiseKitError) {
       const unfit = outgrownAtStop(error, stored);

@@ -4,7 +4,7 @@ import { parseJson } from '../../../src/model/json.js';
 import type { Limits } from '../../../src/model/limits.js';
 import { DEEPEST_CONSTRAINT, DEFAULT_LIMITS, LIMIT_NAMES } from '../../../src/model/limits.js';
 import type { ReadReportOptions } from '../../../src/reports/read-report.js';
-import { readReport } from '../../../src/reports/read-report.js';
+import { readReport, readReportWith } from '../../../src/reports/read-report.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import type { StaticReport } from '../../../src/reports/report.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
@@ -450,6 +450,28 @@ describe('readReport', () => {
     expect(error.diagnostics.at(-1)?.message).toBe(
       'The report was produced without a limit on analysisTimeMs; it is being read with 30000',
     );
+  });
+
+  test('stops as incomplete when the time limit it is read with passes', () => {
+    let time = 0;
+    let error: unknown;
+    try {
+      readReportWith(stored(), { limits: { analysisTimeMs: 1 } }, { now: () => (time += 10) });
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toMatchObject({
+      code: 'ANALYSIS_INCOMPLETE',
+      message: 'The run did not finish within 1 ms (analysisTimeMs)',
+      diagnostics: [
+        { code: 'ANALYSIS_TIME_EXCEEDED', limit: { name: 'analysisTimeMs' } },
+        {
+          code: 'REPORT_LIMITS_HIGHER',
+          path: '/limits/analysisTimeMs',
+          message: 'The report was produced with analysisTimeMs 30000; it is being read with 1',
+        },
+      ],
+    });
   });
 
   test('rejects, without recomputing, a report refused for a count over the limit it records', () => {

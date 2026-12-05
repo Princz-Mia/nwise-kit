@@ -6,16 +6,19 @@ import {
   ConfigurationStore,
 } from '../../../src/coverage/configurations.js';
 import { CoverageSet } from '../../../src/coverage/coverage.js';
+import { prepareInputs } from '../../../src/coverage/inputs.js';
 import type { Group, Universe } from '../../../src/coverage/universe.js';
 import { buildUniverse } from '../../../src/coverage/universe.js';
 import { NwiseKitError } from '../../../src/errors.js';
 import { DEFAULT_LIMITS } from '../../../src/model/limits.js';
 import { validateModel } from '../../../src/model/validate-model.js';
+import { Clock } from '../../../src/run.js';
 import type { SuggestCasesOptions } from '../../../src/suggestions/greedy.js';
 import {
   flattenGroups,
   requireExactKeys,
   suggestCases,
+  suggestForInputs,
   supplement,
 } from '../../../src/suggestions/greedy.js';
 import { checkout, golden, goldenRows, switchRows, switches } from '../../fixtures/models.js';
@@ -23,6 +26,9 @@ import type { Assignment } from '../../reference/brute-force.js';
 import { holds } from '../../reference/brute-force.js';
 import { naiveGreedy } from '../../reference/naive-greedy.js';
 import { asInput, scenarioArb } from '../../support/arbitraries.js';
+
+/** A clock without a time limit. */
+const idle = new Clock(null);
 
 const base = { model: golden, cases: goldenRows('000', '111') };
 
@@ -164,9 +170,83 @@ describe('suggestCases on the reference model', () => {
     expect(unlimited.limits.suggestionWork).toBeNull();
   });
 
+  test('stops at the time limit with the cases chosen so far', () => {
+    // The clock moves 1 ms each time it is looked at: when the enumeration
+    // starts and ends, and then before each choice.
+    let time = 0;
+    const timed = (analysisTimeMs: number) =>
+      suggestForInputs(
+        prepareInputs(base.model, base.cases, { analysisTimeMs }),
+        {},
+        { now: () => time++ },
+      );
+    const part = timed(3);
+    expect(configs(part)).toEqual(['001', '010']);
+    expect(part).toMatchObject({
+      stopReason: 'time-limit',
+      targetReached: false,
+      suggestionComplete: false,
+      projected: { covered: 10, total: 11 },
+      work: { used: 21, budget: 20_000_000 },
+    });
+    expect(part.remaining).toHaveLength(1);
+
+    // The target is looked at before the time, so a search that is done is done.
+    time = 0;
+    const whole = timed(4);
+    expect(whole.stopReason).toBe('target-reached');
+    expect(whole.work.used).toBe(23);
+    // Time that is over at the first look of the search is a result without cases.
+    time = 0;
+    const none = timed(1);
+    expect(none).toMatchObject({
+      recommendations: [],
+      stopReason: 'time-limit',
+      targetReached: false,
+      projected: none.baseline,
+      work: { used: 0, budget: 20_000_000 },
+    });
+    expect(none.remaining).toHaveLength(5);
+  });
+
+  test('stops with an error, and no result, when the time passes during the enumeration', () => {
+    let time = 0;
+    const inputs = prepareInputs(base.model, base.cases, { analysisTimeMs: 50 });
+    expect(() => suggestForInputs(inputs, {}, { now: () => (time += 100) })).toThrow(
+      'The run did not finish within 50 ms (analysisTimeMs)',
+    );
+  });
+
+  test('holds the measuring of the existing cases to the time limit', () => {
+    // Ten switches at strength 3, and the first hundred configurations as cases.
+    const names = Array.from({ length: 10 }, (_, p) => `p${String(p)}`);
+    const model = {
+      schemaVersion: 1,
+      id: 'measured',
+      strength: 3,
+      parameters: Object.fromEntries(names.map((name) => [name, [0, 1]])),
+    };
+    const cases = Array.from({ length: 100 }, (_, row) => ({
+      id: `row-${String(row)}`,
+      values: Object.fromEntries(names.map((name, p) => [name, (row >> (9 - p)) & 1])),
+    }));
+    const inputs = prepareInputs(model, cases, { analysisTimeMs: 50 });
+    let reads = 0;
+    // The time stands still for a number of looks and has run out after them.
+    const lateAfter = (looks: number) => ({ now: () => (++reads > looks ? 1e9 : 0) });
+    const clock = new Clock(50, lateAfter(Infinity));
+    buildUniverse(inputs.model, inputs.limits, { keepConfigurations: true, clock });
+    const enumeration = reads;
+    reads = 0;
+    expect(() => suggestForInputs(inputs, {}, lateAfter(enumeration))).toThrow(
+      'The run did not finish within 50 ms (analysisTimeMs)',
+    );
+    expect(reads).toBe(enumeration + 1);
+  });
+
   test('refuses to search a universe that did not keep its configurations', () => {
     const universe = buildUniverse(validateModel(golden), DEFAULT_LIMITS);
-    expect(() => supplement(universe, new CoverageSet(universe), 100_000, 1, 1000)).toThrow(
+    expect(() => supplement(universe, new CoverageSet(universe), 100_000, 1, 1000, idle)).toThrow(
       /Internal error/,
     );
   });
@@ -177,7 +257,7 @@ describe('suggestCases on the reference model', () => {
     const universe = { ...goldenUniverse(2), validConfigurations: 2 ** 52 };
     let refusal: unknown;
     try {
-      supplement(universe, new CoverageSet(universe), 100_000, 5, 1000);
+      supplement(universe, new CoverageSet(universe), 100_000, 5, 1000, idle);
     } catch (error) {
       refusal = error;
     }
@@ -203,7 +283,7 @@ describe('suggestCases on the reference model', () => {
     const covered = new CoverageSet(universe);
     covered.add([0, 0, 1]);
     expect(() =>
-      supplement({ ...universe, configurations: drifting }, covered, 100_000, 10, 1000),
+      supplement({ ...universe, configurations: drifting }, covered, 100_000, 10, 1000, idle),
     ).toThrow('Internal error: a candidate gained more than its bound');
     expect(covered.metric()).toMatchObject({ covered: 5, total: 6 });
   });
@@ -222,6 +302,7 @@ describe('suggestCases on the reference model', () => {
         100_000,
         5,
         1000,
+        idle,
       ),
     ).toThrow('Internal error: a candidate gained more than its bound');
   });
@@ -231,7 +312,7 @@ describe('suggestCases on the reference model', () => {
       keepConfigurations: true,
     });
     const singles = new CoverageSet(universe, universe.levels[0]);
-    expect(() => supplement(universe, singles, 100_000, 1, 1000)).toThrow(
+    expect(() => supplement(universe, singles, 100_000, 1, 1000, idle)).toThrow(
       'Internal error: the search and the coverage disagree about a gain',
     );
   });
@@ -309,6 +390,23 @@ describe('suggestCases over more configurations than one chunk holds', () => {
     // last of the first chunk, and the one after it is never scored.
     expect(result.work.used).toBe(136 + (CONFIGURATIONS_PER_CHUNK - 1) * 136);
     expect(result.work.used).toBe(8_912_896);
+  });
+
+  test('looks at the clock within one choice, and stops there once the time has passed', () => {
+    const universe = buildUniverse(validateModel(switches), DEFAULT_LIMITS, {
+      keepConfigurations: true,
+    });
+    // The time stands still before the first two choices and has passed at the next look.
+    const times = [0, 0];
+    let reads = 0;
+    const clock = new Clock(1, { now: () => times[reads++] ?? 5 });
+    const search = supplement(universe, new CoverageSet(universe), 100_000, 10, Infinity, clock);
+    expect(search.stopReason).toBe('time-limit');
+    expect(search.picks.map((pick) => pick.indices.join(''))).toEqual([OFF]);
+    // One score of 136 groups made the first choice. The second scored 30
+    // candidates before the work passed 4,096 units, where the clock is looked at.
+    expect(search.work).toBe(31 * 136);
+    expect(reads).toBe(3);
   });
 
   test('picks the one configuration in the second chunk when it gains the most', () => {
@@ -437,6 +535,51 @@ describe('suggestion properties', () => {
           expect(part.recommendations).toEqual(whole.recommendations);
         }
       }),
+      { numRuns: 300 },
+    );
+  });
+
+  test('stops at any time limit with nothing or with a prefix of the unlimited result', () => {
+    fc.assert(
+      fc.property(
+        scenarioArb,
+        fc.integer({ min: 1, max: 60 }),
+        fc.integer({ min: 1, max: 7 }),
+        ({ model, rows, valid }, analysisTimeMs, step) => {
+          const whole = run(model, rows, valid.length);
+          const cases = rows.map((values, i) => ({ id: `case-${String(i)}`, values }));
+          const inputs = prepareInputs(asInput(model), cases, { analysisTimeMs });
+          let time = 0;
+          let part: ReturnType<typeof suggestCases>;
+          try {
+            part = suggestForInputs(
+              inputs,
+              { maxNewCases: valid.length },
+              { now: () => (time += step) },
+            );
+          } catch (error) {
+            // The enumeration or the measuring was stopped, so there is no result.
+            expect(error).toMatchObject({ code: 'ANALYSIS_INCOMPLETE' });
+            return;
+          }
+          const chosen = part.recommendations;
+          expect(chosen).toEqual(whole.recommendations.slice(0, chosen.length));
+          if (chosen.length > 0) {
+            expect(chosen.map((r) => [r.values, r.gain])).toEqual(
+              naiveGreedy(model, rows, chosen.length).map((pick) => [pick.values, pick.gain]),
+            );
+          }
+          if (part.stopReason === 'time-limit') {
+            expect(part.targetReached).toBe(false);
+            expect(part.work.used).toBeLessThanOrEqual(whole.work.used);
+          } else {
+            // Looking at the clock changes neither the choices nor the work counted.
+            expect(part.stopReason).toBe('target-reached');
+            expect(chosen).toEqual(whole.recommendations);
+            expect(part.work).toEqual(whole.work);
+          }
+        },
+      ),
       { numRuns: 300 },
     );
   });

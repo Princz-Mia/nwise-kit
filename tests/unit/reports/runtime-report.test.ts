@@ -7,7 +7,7 @@ import { NwiseKitError } from '../../../src/errors.js';
 import { parseJson } from '../../../src/model/json.js';
 import { checkCoverage } from '../../../src/reports/check.js';
 import type { ReadReportOptions } from '../../../src/reports/read-report.js';
-import { readReport } from '../../../src/reports/read-report.js';
+import { readReport, readReportWith } from '../../../src/reports/read-report.js';
 import type { RuntimeReport } from '../../../src/reports/report.js';
 import { createRuntimeReport, formatReport } from '../../../src/reports/report.js';
 import { renderSummary } from '../../../src/reports/terminal.js';
@@ -118,6 +118,17 @@ describe('runtime reports', () => {
       ['RAW_CONFIGURATIONS_EXCEEDED', '/model/parameters'],
       ['REPORT_LIMITS_HIGHER', '/limits/maxRawConfigurations'],
     ]);
+  });
+
+  test('stop as incomplete when the time limit they are read with passes', () => {
+    let time = 0;
+    expect(() =>
+      readReportWith(
+        stored(report),
+        { limits: { analysisTimeMs: 1 } },
+        { now: () => (time += 10) },
+      ),
+    ).toThrow('The run did not finish within 1 ms (analysisTimeMs)');
   });
 
   test('are rejected when their recorded limits could not have produced them', () => {
