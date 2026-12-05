@@ -3,7 +3,12 @@ import type { HeapBudget } from './json-heap.js';
 import { HeapCount, pieceBytes } from './json-heap.js';
 import { appendPointer } from './pointer.js';
 
-const MAX_NESTING = 512;
+/**
+ * The deepest nesting that is read. A report holds its model, and a
+ * constraint at the deepest nesting the limits allow takes two levels for
+ * each `and`, `or` or `implies`, which comes to 1,004 levels.
+ */
+const MAX_NESTING = 1024;
 const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const HEX4 = /^[0-9a-fA-F]{4}$/;
 

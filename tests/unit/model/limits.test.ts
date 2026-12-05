@@ -92,6 +92,16 @@ describe('resolveLimits', () => {
     },
   );
 
+  test('accepts a constraint depth of 500 and nothing deeper', () => {
+    expect(resolveLimits({ maxConstraintDepth: 500 }).maxConstraintDepth).toBe(500);
+    expect(problems({ maxConstraintDepth: 501 })).toEqual([
+      [
+        'INVALID_LIMIT',
+        'Limit "maxConstraintDepth" may be at most 500; deeper expressions overflow the call stack',
+      ],
+    ]);
+  });
+
   test('rejects an unknown limit and lists the known ones', () => {
     try {
       resolveLimits({ bogus: 1 } as never);
