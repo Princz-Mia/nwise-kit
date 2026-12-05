@@ -17,10 +17,8 @@ const large = {
   strength: 2,
   parameters: Object.fromEntries(NAMES.map((name) => [name, [0, 1, 2]])),
 };
-const RAISED = ['maxRawConfigurations', 'maxValidConfigurations'].flatMap((name) => [
-  '--limit',
-  `${name}=43046721`,
-]);
+/** A search keeps its valid configurations, and by default no more than 20 million of them. */
+const KEPT = ['--limit', 'maxValidConfigurations=43046721'];
 
 /** A fresh directory with the large model and a matrix of one case for it. */
 function largeFiles(): { dir: string; model: string; cases: string } {
@@ -73,15 +71,7 @@ describe('a long run of the built nwise-kit binary', () => {
   test('says how far it is while it runs, and keeps its exit code once nobody reads', async () => {
     const { model, cases } = largeFiles();
     const time = ['--limit', 'analysisTimeMs=12000'];
-    const ended = await runPiped([
-      'analyze',
-      '--model',
-      model,
-      '--cases',
-      cases,
-      ...RAISED,
-      ...time,
-    ]);
+    const ended = await runPiped(['analyze', '--model', model, '--cases', cases, ...time]);
     expect(ended.firstOutput).toMatch(
       /^nwise-kit: 10 s, enumerating \d+% of 43046721 configurations, \d+ valid\n$/,
     );
@@ -100,7 +90,7 @@ describe('a long run of the built nwise-kit binary', () => {
       // Should the interrupt not end the run, the time limit does, and the test fails on the signal.
       const time = ['--limit', 'analysisTimeMs=20000'];
       const ended = await runPiped(
-        ['generate', '--model', model, '--out', out, ...RAISED, ...time],
+        ['generate', '--model', model, '--out', out, ...KEPT, ...time],
         500,
       );
       expect(ended.signal).toBe('SIGINT');

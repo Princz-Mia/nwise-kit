@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, test, vi } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
+import { DEFAULT_LIMITS } from '../../../src/model/limits.js';
 import { parseJson } from '../../../src/model/json.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
@@ -52,7 +53,7 @@ describe('createStaticReport', () => {
       values: [0, 1],
     });
     expect(report.missing.observed).toBeNull();
-    expect(report.limits.maxParameters).toBe(20);
+    expect(report.limits).toEqual(DEFAULT_LIMITS);
   });
 
   test('matches the report schema', () => {

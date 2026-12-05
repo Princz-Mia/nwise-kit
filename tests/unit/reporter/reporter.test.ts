@@ -181,13 +181,13 @@ describe('NwiseKitReporter', () => {
 
   test('keeps in the manifest the count and the limit of every limit a model passes', () => {
     const [first] = suites as [Suite, Suite];
-    const wide = uniform('wide', 13, 3, 2);
+    const wide = uniform('wide', 31, 2, 2);
     const strong = uniform('strong', 19, 2, 19);
     const run = report([wide, first, strong]);
     const refused = 'The model is larger than the limits allow';
     expect([...run.manifest.errors].sort()).toEqual(
       [
-        `Matrix ${wide.matrixHash.slice(0, 12)}: ${refused}: The model has 1594323 raw configurations; the limit is 1000000`,
+        `Matrix ${wide.matrixHash.slice(0, 12)}: ${refused}: The model has 2147483648 raw configurations; the limit is 1000000000`,
         `Matrix ${strong.matrixHash.slice(0, 12)}: ${refused}: Strength 19 over 19 parameters needs 524287 parameter groups; the limit is 131072. The parameter groups have 1162261466 value combinations; the limit is 67108864. The model has 524288 valid interactions; the limit is 500000`,
       ].sort(),
     );
@@ -195,9 +195,9 @@ describe('NwiseKitReporter', () => {
     // The console has the same in the usual layout, with the hints.
     expect(run.output).toContain(
       `nwise-kit: Matrix ${wide.matrixHash.slice(0, 12)}: ${refused}\n` +
-        '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 1594323 raw configurations; the limit is 1000000\n' +
-        '    hint: Raise maxRawConfigurations to at least 1594323, or remove parameters or values.\n' +
-        'Raise with: new NwiseKitReporter({ limits: { maxRawConfigurations: 1594323 } })\n',
+        '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 2147483648 raw configurations; the limit is 1000000000\n' +
+        '    hint: Raise maxRawConfigurations to at least 2147483648, or remove parameters or values.\n' +
+        'Raise with: new NwiseKitReporter({ limits: { maxRawConfigurations: 2147483648 } })\n',
     );
     expect(run.output).toContain(
       'Raise with: new NwiseKitReporter({ limits: { maxParameterGroups: 524287, maxInteractionCells: 1162261466, maxInteractions: 524288 } })\n',
@@ -233,8 +233,8 @@ describe('NwiseKitReporter', () => {
   );
 
   test('analyses a model under a raised limit, and says how to raise it otherwise', () => {
-    const wide = uniform('wide', 22, 1, 2);
-    const raised = report([wide], { maxParameters: 22 });
+    const wide = uniform('wide', 66, 1, 2);
+    const raised = report([wide], { maxParameters: 66 });
     expect(raised.manifest.errors).toEqual([]);
     expect(raised.reports.map((r) => [r.model.id, r.metrics.passed?.percentage])).toEqual([
       ['wide', 100],
@@ -242,16 +242,16 @@ describe('NwiseKitReporter', () => {
     // The report records the limits it was made with, the time limit of the reporter among them.
     expect(raised.reports[0]?.limits).toEqual({
       ...DEFAULT_LIMITS,
-      maxParameters: 22,
+      maxParameters: 66,
       analysisTimeMs: 300_000,
     });
 
     const refused = report([wide]);
     expect(refused.manifest.reports).toEqual([]);
     expect(refused.output).toContain(
-      '  error TOO_MANY_PARAMETERS: /parameters: The model has 22 parameters; the limit is 20\n' +
-        '    hint: Raise maxParameters to at least 22, or remove parameters.\n' +
-        'Raise with: new NwiseKitReporter({ limits: { maxParameters: 22 } })\n',
+      '  error TOO_MANY_PARAMETERS: /parameters: The model has 66 parameters; the limit is 64\n' +
+        '    hint: Raise maxParameters to at least 66, or remove parameters.\n' +
+        'Raise with: new NwiseKitReporter({ limits: { maxParameters: 66 } })\n',
     );
   });
 

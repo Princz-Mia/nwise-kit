@@ -49,9 +49,6 @@ beforeEach(() => {
   writeFileSync(cases, JSON.stringify(matrix));
 });
 
-/** The stepped clocks below pass any time limit long before a run ends. */
-const NO_TIME_LIMIT = ['--limit', 'analysisTimeMs=none'];
-
 /** A clock that is `stepMs` further each time it is looked at. */
 function stepping(stepMs: number): () => number {
   let time = 0;
@@ -72,14 +69,14 @@ function drawn(write: string): string {
   return text;
 }
 
-/** Every command on the model, with what lets it run to its end by a clock that is stepped. */
+/** Every command on the model. No time limit is set, so a clock that is stepped ends none. */
 function commands(): Record<string, string[]> {
   const report = join(dir, 'report.json');
   runCli('analyze', '--model', model, '--cases', cases, '--json', report);
-  const search = ['--model', model, '--out', out, '--force', ...NO_TIME_LIMIT];
-  const read = ['--input', report, ...NO_TIME_LIMIT];
+  const search = ['--model', model, '--out', out, '--force'];
+  const read = ['--input', report];
   return {
-    analyze: ['analyze', '--model', model, '--cases', cases, ...NO_TIME_LIMIT],
+    analyze: ['analyze', '--model', model, '--cases', cases],
     check: ['check', ...read, '--metric', 'declared', '--min-coverage', '1'],
     report: ['report', ...read, '--html', join(dir, 'page.html'), '--force'],
     suggest: ['suggest', ...search],
@@ -89,7 +86,7 @@ function commands(): Record<string, string[]> {
 
 describe('progress on standard error', () => {
   test('is one line drawn over itself on a terminal, removed before the result', () => {
-    const generate = ['generate', '--model', model, '--out', out, ...NO_TIME_LIMIT];
+    const generate = ['generate', '--model', model, '--out', out];
     const quiet = runCli(...generate, '--no-progress');
     const written = readFileSync(out, 'utf8');
     const terminal = { stderrIsTTY: true, now: stepping(1000) };
@@ -107,7 +104,7 @@ describe('progress on standard error', () => {
   });
 
   test('is a plain line after ten seconds and every thirty from then on elsewhere', () => {
-    const analyze = ['analyze', '--model', model, '--cases', cases, ...NO_TIME_LIMIT];
+    const analyze = ['analyze', '--model', model, '--cases', cases];
     const result = runCliOn({ now: stepping(1000) }, ...analyze);
     expect(result.code).toBe(0);
     expect(result.writes).toHaveLength(2);
@@ -153,7 +150,7 @@ describe('progress on standard error', () => {
     const report = join(dir, 'report.json');
     runCli('analyze', '--model', model, '--cases', cases, '--json', report);
     const args = rest.map((arg) => (arg === 'page.html' ? join(dir, arg) : arg));
-    const read = [command, '--input', report, ...args, ...NO_TIME_LIMIT];
+    const read = [command, '--input', report, ...args];
     const result = runCliOn({ now: stepping(1000) }, ...read);
     expect(result.code).toBe(0);
     expect(result.stderr).toMatch(/^nwise-kit: 10 s, enumerating \d+% of 6561 configurations, /);

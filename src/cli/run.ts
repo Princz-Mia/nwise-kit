@@ -44,11 +44,13 @@ Exit codes:
 
 Limits (name, default, what it bounds):
 ${limitsHelp()}
+By default a run has no limit on its time, nor a search on its work: it
+takes as long as it needs. Press Ctrl+C to stop a run at once; it then
+writes no file. A long run says on standard error how far it is, unless
+--no-progress is given.
 Set a limit on any command with --limit <name>=<value>, once per limit.
 A run that stops at a limit names it and, where it can, the value that
-is enough. Press Ctrl+C to stop a run at once; it then writes no file.
-A long run says on standard error how far it is, unless --no-progress
-is given.
+is enough.
 `;
 
 /** Runs the CLI and returns its exit code. Never throws. */

@@ -1,7 +1,7 @@
 import { createMatrixSuite } from '../../../../src/vitest/index.js';
 
 /** Over the default limit on parameters, and not a valid model at any limit: it has a key no model has. */
-const names = Array.from({ length: 22 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+const names = Array.from({ length: 66 }, (_, i) => `p${String(i).padStart(2, '0')}`);
 
 const suite = createMatrixSuite({
   model: {

@@ -161,11 +161,11 @@ describe('suggestCases on the reference model', () => {
     expect(none.projected).toEqual(none.baseline);
   });
 
-  test('searches to the target, and records no budget, when work has no limit', () => {
-    const unlimited = suggestCases({ ...base, limits: { suggestionWork: null } });
+  test('searches to the target, and records no budget, as work has no limit by default', () => {
+    const unlimited = suggestCases(base);
     expect(configs(unlimited)).toEqual(['001', '010', '110']);
     expect(unlimited.stopReason).toBe('target-reached');
-    // The budget is the null that was asked for, not the infinity the search counts against.
+    // The budget is the null of the limit, not the infinity the search counts against.
     expect(unlimited.work).toEqual({ used: 23, budget: null });
     expect(unlimited.limits.suggestionWork).toBeNull();
   });
@@ -187,7 +187,7 @@ describe('suggestCases on the reference model', () => {
       targetReached: false,
       suggestionComplete: false,
       projected: { covered: 10, total: 11 },
-      work: { used: 21, budget: 20_000_000 },
+      work: { used: 21, budget: null },
     });
     expect(part.remaining).toHaveLength(1);
 
@@ -204,7 +204,7 @@ describe('suggestCases on the reference model', () => {
       stopReason: 'time-limit',
       targetReached: false,
       projected: none.baseline,
-      work: { used: 0, budget: 20_000_000 },
+      work: { used: 0, budget: null },
     });
     expect(none.remaining).toHaveLength(5);
   });
@@ -453,7 +453,7 @@ describe('suggestCases arguments', () => {
 });
 
 describe('suggestion properties', () => {
-  // The default work budget is far more than any of these small models needs.
+  // By default the work of a search has no limit.
   const run = (
     model: Parameters<typeof asInput>[0],
     rows: Assignment[],

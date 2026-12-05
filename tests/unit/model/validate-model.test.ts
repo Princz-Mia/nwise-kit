@@ -151,7 +151,7 @@ describe('validateModel', () => {
 
   test('refuses more parameters than the limit allows as over a limit, not as invalid', () => {
     const parameters = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`p${String(i)}`, [0, 1]]),
+      Array.from({ length: 65 }, (_, i) => [`p${String(i)}`, [0, 1]]),
     );
     const error = rejection(withChanges({ parameters, constraints: [] }));
     expect(error.code).toBe('LIMIT_EXCEEDED');
@@ -160,18 +160,18 @@ describe('validateModel', () => {
       {
         code: 'TOO_MANY_PARAMETERS',
         severity: 'error',
-        message: 'The model has 21 parameters; the limit is 20',
+        message: 'The model has 65 parameters; the limit is 64',
         path: '/parameters',
-        hint: 'Raise maxParameters to at least 21, or remove parameters.',
-        limit: { name: 'maxParameters', needed: 21 },
+        hint: 'Raise maxParameters to at least 65, or remove parameters.',
+        limit: { name: 'maxParameters', needed: 65 },
       },
     ]);
     expect(
       validateModel(
         withChanges({ parameters, constraints: [] }),
-        resolveLimits({ maxParameters: 21 }),
+        resolveLimits({ maxParameters: 65 }),
       ).parameters,
-    ).toHaveLength(21);
+    ).toHaveLength(65);
   });
 
   test('stays invalid when a model over a limit has another error as well', () => {
@@ -186,10 +186,10 @@ describe('validateModel', () => {
   });
 
   test.each([
-    [{ parameters: { ...many(21), p21: [] } }, 'EMPTY_DOMAIN', '/parameters/p21'],
-    [{ parameters: many(21), strength: 25 }, 'STRENGTH_EXCEEDS_PARAMETERS', '/strength'],
+    [{ parameters: { ...many(65), p65: [] } }, 'EMPTY_DOMAIN', '/parameters/p65'],
+    [{ parameters: many(65), strength: 70 }, 'STRENGTH_EXCEEDS_PARAMETERS', '/strength'],
     [
-      { parameters: many(21), constraints: [{ id: 'c', rule: { eq: ['nope', 0] } }] },
+      { parameters: many(65), constraints: [{ id: 'c', rule: { eq: ['nope', 0] } }] },
       'UNKNOWN_PARAMETER',
       '/constraints/0/rule/eq/0',
     ],
@@ -204,7 +204,7 @@ describe('validateModel', () => {
 
   test('lists every limit a model passes in one error once the rest of it is sound', () => {
     const model = withChanges({
-      parameters: many(21),
+      parameters: many(65),
       constraints: [
         { id: 'deep', rule: nested(40, { eq: ['p0', 0] }) },
         { id: 'wide', rule: { or: Array.from({ length: 9 }, () => ({ eq: ['p1', 1] })) } },
@@ -214,11 +214,11 @@ describe('validateModel', () => {
     const error = rejection(model, limits);
     expect(error.code).toBe('LIMIT_EXCEEDED');
     expect(error.diagnostics.map((d) => [d.code, d.limit])).toEqual([
-      ['TOO_MANY_PARAMETERS', { name: 'maxParameters', needed: 21 }],
+      ['TOO_MANY_PARAMETERS', { name: 'maxParameters', needed: 65 }],
       ['CONSTRAINT_TOO_DEEP', { name: 'maxConstraintDepth', needed: 40 }],
       ['TOO_MANY_CONSTRAINT_NODES', { name: 'maxConstraintNodes', needed: 50 }],
     ]);
-    const needed = { maxParameters: 21, maxConstraintDepth: 40, maxConstraintNodes: 50 };
+    const needed = { maxParameters: 65, maxConstraintDepth: 40, maxConstraintNodes: 50 };
     expect(validateModel(model, resolveLimits(needed)).constraints).toHaveLength(2);
     for (const name of ['maxParameters', 'maxConstraintDepth', 'maxConstraintNodes'] as const) {
       const short = rejection(model, resolveLimits({ ...needed, [name]: needed[name] - 1 }));

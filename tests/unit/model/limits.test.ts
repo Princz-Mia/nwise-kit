@@ -43,9 +43,19 @@ describe('the limits', () => {
     expect(NULLABLE_LIMITS).toEqual(['analysisTimeMs', 'suggestionWork']);
   });
 
-  test('keep the former fixed bounds on groups and cells as defaults', () => {
-    expect(DEFAULT_LIMITS.maxParameterGroups).toBe(2 ** 17);
-    expect(DEFAULT_LIMITS.maxInteractionCells).toBe(2 ** 26);
+  test('bound the sizes by default, and neither the time of a run nor the work of a search', () => {
+    expect(DEFAULT_LIMITS).toEqual({
+      maxParameters: 64,
+      maxConstraintDepth: 32,
+      maxConstraintNodes: 10_000,
+      maxRawConfigurations: 1_000_000_000,
+      maxValidConfigurations: 20_000_000,
+      maxParameterGroups: 2 ** 17,
+      maxInteractionCells: 2 ** 26,
+      maxInteractions: 500_000,
+      analysisTimeMs: null,
+      suggestionWork: null,
+    });
     expect(Object.isFrozen(DEFAULT_LIMITS)).toBe(true);
   });
 
@@ -65,9 +75,11 @@ describe('resolveLimits', () => {
     expect(resolveLimits({ maxParameters: undefined } as never)).toEqual(DEFAULT_LIMITS);
   });
 
-  test('accepts null, for no limit, on time and work', () => {
-    const unlimited = resolveLimits({ analysisTimeMs: null, suggestionWork: null });
-    expect(unlimited).toEqual({ ...DEFAULT_LIMITS, analysisTimeMs: null, suggestionWork: null });
+  test('accepts a number or null, for no limit, on time and work', () => {
+    const limited = resolveLimits({ analysisTimeMs: 30_000, suggestionWork: 1 });
+    expect(limited).toEqual({ ...DEFAULT_LIMITS, analysisTimeMs: 30_000, suggestionWork: 1 });
+    const unlimited = resolveLimits({ ...limited, analysisTimeMs: null, suggestionWork: null });
+    expect(unlimited).toEqual(DEFAULT_LIMITS);
     expect(Object.keys(unlimited)).toEqual(LIMIT_NAMES);
   });
 
@@ -137,7 +149,7 @@ describe('resolveLimits', () => {
           code: 'INVALID_TYPE',
           severity: 'error',
           message: `Limits must be an object, not ${was}`,
-          hint: 'Pass an object such as { maxRawConfigurations: 5000000 }, or leave the limits out for the defaults.',
+          hint: 'Pass an object such as { analysisTimeMs: 60000 }, or leave the limits out for the defaults.',
         },
       ]);
     }

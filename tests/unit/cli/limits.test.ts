@@ -186,14 +186,14 @@ describe('a model that needs a limit raised', () => {
   let dir: string;
   let model: string;
   let cases: string;
-  const raised = ['--limit', 'maxParameters=21'];
+  const raised = ['--limit', 'maxParameters=65'];
 
   beforeEach(() => {
     dir = exampleDir('golden', ['model.json', 'cases.json']);
     model = join(dir, 'model.json');
     cases = join(dir, 'cases.json');
     const parameters = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`p${String(i)}`, [0]]),
+      Array.from({ length: 65 }, (_, i) => [`p${String(i)}`, [0]]),
     );
     writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'wide', strength: 2, parameters }));
     writeFileSync(cases, JSON.stringify({ schemaVersion: 1, modelId: 'wide', cases: [] }));
@@ -205,7 +205,7 @@ describe('a model that needs a limit raised', () => {
     expect(runCli(...analyze).code).toBe(3);
     expect(runCli(...analyze, ...raised).code).toBe(0);
     const recorded = JSON.parse(readFileSync(report, 'utf8')) as { limits: unknown };
-    expect(recorded.limits).toEqual({ ...DEFAULT_LIMITS, maxParameters: 21 });
+    expect(recorded.limits).toEqual({ ...DEFAULT_LIMITS, maxParameters: 65 });
 
     const check = ['check', '--input', report, '--metric', 'declared', '--min-coverage', '0'];
     expect(runCli(...check).code).toBe(3);
