@@ -1,11 +1,12 @@
 import { parseThreshold } from '../coverage/threshold.js';
-import { neutralize, renderDiagnostic, renderGeneration } from '../reports/terminal.js';
+import { renderDiagnostic, renderGeneration, renderWritten } from '../reports/terminal.js';
 import { suggestForInputs } from '../suggestions/greedy.js';
 import { parseOptions, parsePositiveInteger, requireOption } from './args.js';
 import { EXIT } from './exit.js';
-import { checkOutputPath } from './files.js';
+import { checkOutputPath, inFile } from './files.js';
 import { loadInputs } from './inputs.js';
 import type { CliIo } from './io.js';
+import { parseLimits } from './limits.js';
 import { writeCombinedMatrix } from './matrix.js';
 
 export const GENERATE_HELP = `Usage: nwise-kit generate --model <file> --out <file> [--cases <file>] [options]
@@ -22,11 +23,14 @@ Options:
   --cases <file>          Matrix JSON file with existing test cases to keep
   --target <percent>      Coverage to reach, 0 to 100 (default: 100)
   --max-new-cases <n>     Most cases to add (default: as many as the target needs)
+  --limit <name>=<value>  Set a resource limit; "nwise-kit --help" lists them
   --force                 Replace an existing --out file (never an input file)
   --help                  Show this help
 
 The matrix is written even when it falls short of the target; the exit
-code is then 1.
+code is then 1. After --max-new-cases, go on from it by passing it as
+--cases with another --out file. After a stop at a limit, raise the
+limit: under the same one, going on from the matrix may add nothing.
 `;
 
 export function generateCommand(argv: readonly string[], io: CliIo): number {
@@ -36,6 +40,7 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     out: 'string',
     target: 'string',
     'max-new-cases': 'string',
+    limit: 'list',
     force: 'boolean',
     help: 'boolean',
   });
@@ -52,6 +57,7 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     options['max-new-cases'] === undefined
       ? undefined
       : parsePositiveInteger(options['max-new-cases'], 'max-new-cases');
+  const limits = parseLimits(options.limit);
   const force = options.force === true;
   checkOutputPath(
     out,
@@ -59,17 +65,20 @@ export function generateCommand(argv: readonly string[], io: CliIo): number {
     force,
   );
 
-  const inputs = loadInputs(modelPath, casesPath);
-  const result = suggestForInputs(inputs, {
-    targetCoverage: target,
-    // No suite needs more cases than there are valid configurations.
-    maxNewCases: budget ?? inputs.limits.maxValidConfigurations,
-  });
+  const inputs = loadInputs(modelPath, casesPath, limits);
+  // What can still fail here (an unsatisfiable or oversized model) is the model's doing.
+  const result = inFile(modelPath, () =>
+    suggestForInputs(inputs, {
+      targetCoverage: target,
+      // No suite needs more cases than there are valid configurations.
+      maxNewCases: budget ?? inputs.limits.maxValidConfigurations,
+    }),
+  );
   for (const diagnostic of result.diagnostics) {
     io.stderr(renderDiagnostic(diagnostic));
   }
   writeCombinedMatrix(out, inputs, result.recommendations, force);
   io.stdout(renderGeneration(result, inputs.cases.length));
-  io.stdout(`\nMatrix written to ${neutralize(out)}\n`);
+  io.stdout(`\n${renderWritten(out, result, options.limit)}`);
   return result.targetReached ? EXIT.ok : EXIT.unmet;
 }

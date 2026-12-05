@@ -2,6 +2,8 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { EXIT, exitCodeFor, renderError } from '../../../src/cli/exit.js';
+import type { Diagnostic } from '../../../src/errors.js';
+import { NwiseKitError } from '../../../src/errors.js';
 import { outOfMemory } from '../../../src/memory.js';
 import { exampleDir, runCli } from './helpers.js';
 
@@ -43,6 +45,50 @@ describe('renderError', () => {
         '    hint: Lower the strength.\n',
     );
     expect(exitCodeFor(error)).toBe(EXIT.incomplete);
+  });
+
+  test('ends a limit error with the options that raise each limit it names', () => {
+    const stop = (name?: string, needed?: number): Diagnostic => ({
+      code: 'STOP',
+      severity: 'error',
+      message: 'm',
+      ...(name === undefined
+        ? {}
+        : { limit: { name, ...(needed === undefined ? {} : { needed }) } }),
+    });
+    const lastLine = (...diagnostics: Diagnostic[]): string | undefined =>
+      renderError(new NwiseKitError('LIMIT_EXCEEDED', 'Too large', diagnostics))
+        .split('\n')
+        .at(-2);
+    // One option for each limit, in the order they come, with the largest value given for it.
+    expect(
+      lastLine(
+        stop('maxConstraintDepth', 40),
+        stop('maxRawConfigurations', Number.MAX_SAFE_INTEGER),
+        stop(),
+        stop('maxConstraintDepth', 48),
+        stop('maxConstraintDepth', 36),
+      ),
+    ).toBe(
+      'Raise with: --limit maxConstraintDepth=48 --limit maxRawConfigurations=9007199254740991',
+    );
+    // A limit whose need is not known gets a placeholder, which says when none is a value.
+    expect(lastLine(stop('maxConstraintNodes'), stop('analysisTimeMs'))).toBe(
+      'Raise with: --limit maxConstraintNodes=<n> --limit analysisTimeMs=<n|none>',
+    );
+    // A value that one diagnostic knows stays, whichever of them comes first.
+    const twelve = 'Raise with: --limit maxInteractions=12';
+    expect(lastLine(stop('maxInteractions'), stop('maxInteractions', 12))).toBe(twelve);
+    expect(lastLine(stop('maxInteractions', 12), stop('maxInteractions'))).toBe(twelve);
+    // A diagnostic that names no limit is one that no limit resolves.
+    expect(lastLine(stop())).toBe('  error STOP: m');
+  });
+
+  test('prints what comes with an error without being one as a note, and takes no value from it', () => {
+    const note: Diagnostic = { code: 'RECORDED', severity: 'warning', message: 'm', hint: 'h' };
+    expect(renderError(new NwiseKitError('LIMIT_EXCEEDED', 'Too large', [note]))).toBe(
+      'nwise-kit: LIMIT_EXCEEDED: Too large\n  note RECORDED: m\n    hint: h\n',
+    );
   });
 });
 

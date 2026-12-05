@@ -2,6 +2,7 @@ import type { Metric } from '../coverage/coverage.js';
 import { asOneText } from '../memory.js';
 import type { SuggestionsFile } from '../suggestions/file.js';
 import type { Report, ReportInteraction } from './report.js';
+import { STOP_REASONS } from './terminal.js';
 
 /** Most missing interactions embedded per metric; exact counts are always shown. */
 export const HTML_MISSING_LIMIT = 20_000;
@@ -178,7 +179,7 @@ function recommendationsSection(suggestions: SuggestionsFile | undefined): strin
     ? ''
     : `<section>
 <h2>Recommendations <small>(projected, ${escapeHtml(suggestions.basis)} basis)</small></h2>
-<p>Projected coverage counts only once the cases exist, have assertions and run. Stopped because ${escapeHtml(suggestions.stopReason.replace('-', ' '))}; target ${escapeHtml(suggestions.target)}% ${suggestions.targetReached ? 'reached' : 'not reached'}.</p>
+<p>Projected coverage counts only once the cases exist, have assertions and run. Target ${escapeHtml(suggestions.target)}%. Stopped because ${escapeHtml(STOP_REASONS[suggestions.stopReason])}.</p>
 <table><thead><tr><th>#</th><th>Kind</th><th>Configuration</th><th>Gain</th><th>Projected</th></tr></thead><tbody>
 ${suggestions.recommendations
   .map(

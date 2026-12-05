@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import type { ErrorCode } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
 import { lastingHeap } from '../memory.js';
 import { parseJsonWithin } from '../model/json.js';
@@ -83,12 +84,15 @@ export function readJsonFile(path: string): unknown {
   }
 }
 
-/** Prefixes input errors raised by `step` with the file they came from. */
-export function inFile<T>(path: string, step: () => T): T {
+/**
+ * Prefixes input errors raised by `step` with the file they came from.
+ * Errors with a code in `elsewhere` are about another file and pass as they are.
+ */
+export function inFile<T>(path: string, step: () => T, elsewhere: readonly ErrorCode[] = []): T {
   try {
     return step();
   } catch (error) {
-    if (error instanceof NwiseKitError) {
+    if (error instanceof NwiseKitError && !elsewhere.includes(error.code)) {
       throw new NwiseKitError(error.code, `${path}: ${error.message}`, error.diagnostics);
     }
     throw error;

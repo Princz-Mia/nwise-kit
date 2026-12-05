@@ -33,12 +33,13 @@ describe('nwise-kit generate', () => {
   test('writes a pairwise suite that an analysis confirms', () => {
     const result = generate();
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('Model os-cpu-protocol, strength 2, target 100%');
-    expect(result.stdout).toContain('Cases: 0 existing, 4 added');
-    expect(result.stdout).toContain(
-      'Coverage: 0/12 (0.00%) before, 12/12 (100.00%) with the added cases',
+    // A matrix that reaches its target is followed by no advice.
+    expect(result.stdout).toBe(
+      'Model os-cpu-protocol, strength 2, target 100%\n' +
+        'Cases: 0 existing, 4 added\n' +
+        'Coverage: 0/12 (0.00%) before, 12/12 (100.00%) with the added cases\n' +
+        `\nMatrix written to ${out}\n`,
     );
-    expect(result.stdout).toContain(`Matrix written to ${out}`);
     expect(writtenIds()).toEqual([
       'suggested-001',
       'suggested-002',
@@ -99,15 +100,100 @@ describe('nwise-kit generate', () => {
     const result = generate('--max-new-cases', '2');
     expect(result.code).toBe(1);
     expect(result.stdout).toContain(
-      'Target not reached: the case budget ran out before the target. Still missing: 6',
+      'Target not reached: --max-new-cases was reached before the target. Still missing: 6\n' +
+        `\nMatrix written to ${out}\n` +
+        'To add more: nwise-kit generate --model <model> --cases <this file> --out <a new file>\n',
     );
     expect(writtenIds()).toHaveLength(2);
+    // The run that goes on needs the limits of this one, so they are repeated.
+    const limits = ['--limit', 'maxParameters=3', '--limit=suggestionWork=none'];
+    const raised = generate('--max-new-cases', '2', '--force', ...limits);
+    expect(raised.stdout.split('\n').at(-2)).toBe(
+      'To add more: nwise-kit generate --model <model> --cases <this file> --out <a new file> --limit maxParameters=3 --limit suggestionWork=none',
+    );
+  });
+
+  test('stops at the time limit with the cases chosen so far, and goes on from them', () => {
+    const whole = join(dir, 'whole.json');
+    expect(runCli('generate', '--model', model, '--out', whole).code).toBe(0);
+    // A clock that is a millisecond further each time it is looked at.
+    let time = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => time++);
+    const stopped = generate('--limit', 'analysisTimeMs=3');
+    vi.restoreAllMocks();
+    expect(stopped).toEqual({
+      code: 1,
+      stderr: '',
+      stdout:
+        'Model os-cpu-protocol, strength 2, target 100%\n' +
+        'Cases: 0 existing, 2 added\n' +
+        'Coverage: 0/12 (0.00%) before, 6/12 (50.00%) with the added cases\n' +
+        'Target not reached: the analysisTimeMs limit passed before the target. Still missing: 6\n' +
+        `\nMatrix written to ${out}\n` +
+        'Raise with: --limit analysisTimeMs=<n|none>\n',
+    });
+    const rest = join(dir, 'rest.json');
+    const more = runCli('generate', '--model', model, '--cases', out, '--out', rest);
+    expect(more.code).toBe(0);
+    expect(more.stdout).toContain('Cases: 2 existing, 2 added');
+    // The two runs together wrote what the run that was not stopped wrote.
+    expect(readFileSync(rest, 'utf8')).toBe(readFileSync(whole, 'utf8'));
+    // With every interaction covered there is nothing to add, and the matrix says so.
+    const again = runCli('generate', '--model', model, '--cases', rest, '--out', out, '--force');
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain(`\nNo case was added. Matrix written to ${out}\n`);
+    expect(again.stdout).not.toContain('To add more');
+  });
+
+  test('says to raise the limit, not to go on, when a limit stops the search after a case', () => {
+    const work = ['--limit', 'suggestionWork=3'];
+    const stopped = generate(...work);
+    expect(stopped.code).toBe(1);
+    expect(stopped.stdout).toContain('Cases: 0 existing, 1 added');
+    expect(stopped.stdout.split('\n').slice(-3)).toEqual([
+      `Matrix written to ${out}`,
+      'Raise with: --limit suggestionWork=<n|none>',
+      '',
+    ]);
+    // Under the same limit a run that starts from the case cannot pay for its first choice.
+    const more = runCli('generate', '--model', model, '--cases', out, ...work, '--out', out + '2');
+    expect(more.code).toBe(1);
+    expect(more.stdout).toContain('Cases: 1 existing, 0 added');
+  });
+
+  test('says to raise the limit, not to go on, when a limit stops the search before any case', () => {
+    const result = generate('--limit', 'suggestionWork=1');
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(
+      'Target not reached: the suggestionWork limit ran out before the target. Still missing: 12\n' +
+        `\nNo case was added. Matrix written to ${out}\n` +
+        'Raise with: --limit suggestionWork=<n|none>\n',
+    );
+    expect(result.stdout).not.toContain('To add more');
+    expect(writtenIds()).toEqual([]);
+    expect(generate('--force', '--limit', 'suggestionWork=none').code).toBe(0);
+  });
+
+  test('names the model file and the option to paste when the model is over a limit', () => {
+    expect(generate('--limit', 'maxValidConfigurations=4')).toEqual({
+      code: 3,
+      stdout: '',
+      stderr:
+        `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
+        '  error VALID_CONFIGURATIONS_EXCEEDED: The model has 8 valid configurations, which a search keeps at 16 bytes each (about 1 MiB); the limit is 4\n' +
+        '    hint: Raise maxValidConfigurations to at least 8, or remove parameters or values.\n' +
+        'Raise with: --limit maxValidConfigurations=8\n',
+    });
+    expect(readdirSync(dir)).toEqual(['model.json']);
+    expect(generate('--limit', 'maxValidConfigurations=8').code).toBe(0);
   });
 
   test('stops at a lower target', () => {
     const result = generate('--target', '50');
     expect(result.code).toBe(0);
     expect(writtenIds()).toHaveLength(2);
+    // The target is met, so the pairs still missing call for no advice.
+    expect(result.stdout.split('\n').slice(-3)).toEqual(['', `Matrix written to ${out}`, '']);
   });
 
   test.each([

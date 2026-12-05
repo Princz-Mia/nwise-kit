@@ -51,7 +51,7 @@ export class Clock {
           code: 'ANALYSIS_TIME_EXCEEDED',
           severity: 'error',
           message: `${message}; no partial result is reported`,
-          hint: 'Reduce the model, or raise analysisTimeMs; null means no time limit.',
+          hint: 'Reduce the model, or raise analysisTimeMs or switch it off.',
           limit: { name: 'analysisTimeMs' },
         },
       ]);

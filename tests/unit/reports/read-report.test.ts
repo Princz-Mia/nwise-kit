@@ -409,7 +409,7 @@ describe('readReport', () => {
       },
       {
         code: 'REPORT_LIMITS_HIGHER',
-        severity: 'error',
+        severity: 'warning',
         message: 'The report was produced with maxParameters 30; it is being read with 20',
         path: '/limits/maxParameters',
         hint: UNCHECKED,
@@ -438,29 +438,44 @@ describe('readReport', () => {
     });
     const error = rejection(forged);
     expect(error.code).toBe('LIMIT_EXCEEDED');
+    // A size stopped the read, so the time the report records is beside the point.
     expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
       ['TOO_MANY_PARAMETERS', '/model/parameters'],
-      ...READ_LIMITS.map((name) => ['REPORT_LIMITS_HIGHER', `/limits/${name}`]),
+      ...sizes.map((name) => ['REPORT_LIMITS_HIGHER', `/limits/${name}`]),
     ]);
     // Only the count that was taken says how far to raise a limit.
     expect(error.diagnostics.flatMap((d) => (d.limit === undefined ? [] : [d.limit]))).toEqual([
       { name: 'maxParameters', needed: 22 },
     ]);
-    expect(new Set(error.diagnostics.slice(1).map((d) => d.hint))).toEqual(new Set([UNCHECKED]));
-    expect(error.diagnostics.at(-1)?.message).toBe(
-      'The report was produced without a limit on analysisTimeMs; it is being read with 30000',
-    );
+    expect(
+      new Set(error.diagnostics.slice(1).map((d) => `${d.severity}: ${d.hint ?? ''}`)),
+    ).toEqual(new Set([`warning: ${UNCHECKED}`]));
   });
 
   test('stops as incomplete when the time limit it is read with passes', () => {
-    let time = 0;
-    let error: unknown;
-    try {
-      readReportWith(stored(), { limits: { analysisTimeMs: 1 } }, { now: () => (time += 10) });
-    } catch (thrown) {
-      error = thrown;
-    }
-    expect(error).toMatchObject({
+    const timedOut = (input: unknown): unknown => {
+      let time = 0;
+      try {
+        // The size is below what the report records as well, but it did not stop the read.
+        const limits = { analysisTimeMs: 1, maxRawConfigurations: 100 };
+        return readReportWith(input, { limits }, { now: () => (time += 10) });
+      } catch (thrown) {
+        return thrown;
+      }
+    };
+    const untimed = stored();
+    untimed.limits.analysisTimeMs = null;
+    expect(timedOut(untimed)).toMatchObject({
+      diagnostics: [
+        { code: 'ANALYSIS_TIME_EXCEEDED' },
+        {
+          severity: 'warning',
+          message:
+            'The report was produced without a limit on analysisTimeMs; it is being read with 1',
+        },
+      ],
+    });
+    expect(timedOut(stored())).toMatchObject({
       code: 'ANALYSIS_INCOMPLETE',
       message: 'The run did not finish within 1 ms (analysisTimeMs)',
       diagnostics: [
@@ -535,24 +550,16 @@ describe('readReport', () => {
     const text = JSON.parse(formatReport(made)) as unknown;
     const error = rejection(text, { limits: { maxInteractions: 10 } });
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
-    // Reading keeps no configurations and runs no search, so their limits are not named.
+    // Reading keeps no configurations and runs no search, so their limits are not named,
+    // and the read did not run out of time, so neither is the time the report had.
     expect(error.diagnostics.map((d) => [d.code, d.path, d.limit])).toEqual([
       ['INTERACTIONS_EXCEEDED', undefined, { name: 'maxInteractions', needed: 12 }],
       ['REPORT_LIMITS_HIGHER', '/limits/maxInteractions', undefined],
-      ['REPORT_LIMITS_HIGHER', '/limits/analysisTimeMs', undefined],
     ]);
     expect(error.diagnostics[1]).toMatchObject({
       message: 'The report was produced with maxInteractions 500000; it is being read with 10',
       hint: UNCHECKED,
     });
-    expect(error.diagnostics[2]).toMatchObject({
-      message:
-        'The report was produced without a limit on analysisTimeMs; it is being read with 30000',
-      hint: UNCHECKED,
-    });
-    // A reader without a time limit has nothing higher to be told of there.
-    const untimed = rejection(text, { limits: { maxInteractions: 10, analysisTimeMs: null } });
-    expect(untimed.diagnostics.map((d) => d.path)).toEqual([undefined, '/limits/maxInteractions']);
   });
 
   test('says nothing of the recorded limits when no limit would let the report be read', () => {
