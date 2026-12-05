@@ -4,9 +4,10 @@ import { NwiseKitError } from '../errors.js';
 import type { Diagnostic } from '../errors.js';
 import { allocate, requireHeap, requireMemory } from '../memory.js';
 import type { Limits } from '../model/limits.js';
+import { limitsExceeded } from '../model/limits.js';
 import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
-import { ConfigurationStore } from './configurations.js';
+import { BYTES_PER_CONFIGURATION, ConfigurationStore } from './configurations.js';
 
 /** About how much of Node's heap one parameter group takes with its tables. */
 const HEAP_BYTES_PER_GROUP = 1024;
@@ -25,6 +26,27 @@ const TABLES_HINT = 'Lower the strength, or reduce parameters or domain values.'
  * constraint check of an assignment or an update of one parameter group.
  */
 const CLOCK_INTERVAL = 4096;
+
+/** The largest count that is exact. A count past it is given as Infinity. */
+const LARGEST_COUNT = Number.MAX_SAFE_INTEGER;
+
+/** The limits that bound a size; they are numbers, never null. */
+type SizeLimit = Exclude<keyof Limits, 'analysisTimeMs' | 'suggestionWork'>;
+
+/** What a model asks of the limits, counted before any work is done. */
+interface Demand {
+  readonly raw: number;
+  /** Parameter sets of the sizes from 1 to the strength. */
+  readonly groups: number;
+  /** Value combinations of all those sets, valid or not. */
+  readonly cells: number;
+  /**
+   * Value combinations of the sets of the model strength: the most valid
+   * interactions the model can have, and exactly how many it has without
+   * constraints. Not counted, and Infinity, when the groups are uncountable.
+   */
+  readonly topCells: number;
+}
 
 /** A set of `t` parameters whose value combinations form interactions. */
 export interface Group {
@@ -83,68 +105,43 @@ export interface UniverseOptions {
  * only if some valid configuration contains it, so feasibility is global.
  * The interaction limit applies to the model strength.
  *
- * The limit on valid configurations applies only when they are kept.
- * Throws instead of returning a partial universe when a limit is hit or
- * the tables would not fit in memory.
+ * A model over the limits is refused before any of that work, in one
+ * error that names every limit it passes and the value each needs. The
+ * limit on valid configurations applies only when they are kept. Throws
+ * instead of returning a partial universe when a limit is reached part-way
+ * or the tables would not fit in memory.
  */
 export function buildUniverse(
   model: Model,
   limits: Limits,
   options: UniverseOptions = {},
 ): Universe {
+  const sizes = model.parameters.map((p) => p.values.length);
+  const strength = model.strength;
+  const keep = options.keepConfigurations === true;
+
+  // Counted from the domain sizes alone, so a model over the limits costs no work.
+  const demand = countDemand(sizes, strength);
+  const problems = limitProblems(model, demand, limits, keep);
+  if (problems.length > 0) {
+    throw limitsExceeded(problems);
+  }
+  // The number of groups grows combinatorially with the strength, and every
+  // valid configuration updates each of them.
+  requireHeap(
+    demand.groups * HEAP_BYTES_PER_GROUP,
+    'the parameter groups',
+    'Lower the strength or remove parameters.',
+  );
+  // Each cell, valid or not, takes memory, so the tables cannot grow unnoticed.
+  const tableBytes = demand.cells * BYTES_PER_CELL;
+  requireMemory(tableBytes, TABLES, TABLES_HINT);
+
   const now = options.now ?? (() => performance.now());
   // Without a time limit the clock is not read at all.
   const timeLimit = limits.analysisTimeMs;
   const started = timeLimit === null ? 0 : now();
-  const sizes = model.parameters.map((p) => p.values.length);
-  const n = sizes.length;
-  const strength = model.strength;
-
-  const raw = sizes.reduce((product, size) => product * BigInt(size), 1n);
-  if (raw > BigInt(limits.maxRawConfigurations)) {
-    throw new NwiseKitError(
-      'LIMIT_EXCEEDED',
-      `The model has ${raw.toString()} raw configurations; the limit is ${String(limits.maxRawConfigurations)}`,
-      [
-        {
-          code: 'RAW_CONFIGURATIONS_EXCEEDED',
-          severity: 'error',
-          message: 'The Cartesian product is too large to enumerate exactly',
-          path: '/parameters',
-          hint: 'Reduce parameters or domain values, or raise maxRawConfigurations.',
-        },
-      ],
-    );
-  }
-
-  // The number of groups grows combinatorially with the strength, and every
-  // valid configuration updates each of them.
-  const expectedGroups = countGroups(n, strength, limits.maxParameterGroups);
-  if (expectedGroups > limits.maxParameterGroups) {
-    throw incomplete(
-      'PARAMETER_GROUPS_EXCEEDED',
-      `Strength ${String(strength)} over ${String(n)} parameters needs more than ${String(limits.maxParameterGroups)} parameter groups`,
-      'Lower the strength or remove parameters, or raise maxParameterGroups.',
-    );
-  }
-  requireHeap(
-    expectedGroups * HEAP_BYTES_PER_GROUP,
-    'the parameter groups',
-    'Lower the strength or remove parameters.',
-  );
   const levelGroups = Array.from({ length: strength }, (_, i) => buildGroups(sizes, i + 1));
-  const groupCount = levelGroups.reduce((sum, groups) => sum + groups.length, 0);
-  const cells = levelGroups.flat().reduce((sum, g) => sum + g.size, 0);
-  // Each cell, valid or not, takes memory, so the tables cannot grow unnoticed.
-  if (cells > limits.maxInteractionCells) {
-    throw incomplete(
-      'INTERACTION_CELLS_EXCEEDED',
-      `The parameter groups have ${String(cells)} value combinations; the limit is ${String(limits.maxInteractionCells)}`,
-      'Lower the strength, reduce parameters or domain values, or raise maxInteractionCells.',
-    );
-  }
-  const tableBytes = cells * BYTES_PER_CELL;
-  requireMemory(tableBytes, TABLES, TABLES_HINT);
   const valid = allocate(TABLES, TABLES_HINT, () =>
     levelGroups.map((groups) => groups.map((g) => new Uint8Array(g.size))),
   );
@@ -154,10 +151,9 @@ export function buildUniverse(
   const constraints: readonly CompiledConstraint[] = compileConstraints(model);
 
   let validCount = 0;
-  const x = new Int32Array(n);
+  const x = new Int32Array(sizes.length);
   let work = 0;
-  const total = Number(raw);
-  const keep = options.keepConfigurations === true;
+  const total = demand.raw;
   const store = keep ? new ConfigurationStore(sizes, total, tableBytes) : null;
   // Only kept configurations take memory, so only a search is held to their limit.
   const validLimit = keep ? limits.maxValidConfigurations : Infinity;
@@ -178,7 +174,7 @@ export function buildUniverse(
       }
       // The loop index is the rank of `x` in the canonical enumeration.
       store?.add(k);
-      work += groupCount;
+      work += demand.groups;
       for (let l = 0; l < strength; l++) {
         const groups = levelGroups[l] as Group[];
         const levelValid = valid[l] as Uint8Array[];
@@ -238,18 +234,203 @@ export function buildUniverse(
   };
 }
 
+/** Counts what the model needs of each limit that bounds a size. */
+function countDemand(sizes: readonly number[], strength: number): Demand {
+  const raw = countRaw(sizes);
+  const groups = countGroups(sizes.length, strength);
+  if (groups === Infinity) {
+    // Every set has at least one value combination, so those are uncountable too.
+    return { raw, groups, cells: Infinity, topCells: Infinity };
+  }
+  const perSize = countCells(sizes, strength);
+  return {
+    raw,
+    groups,
+    cells: exact(perSize.reduce((sum, cells) => sum + cells, 0)),
+    topCells: perSize[strength - 1] ?? 0,
+  };
+}
+
+/** The product of the domain sizes. Multiplying stops once it is uncountable. */
+function countRaw(sizes: readonly number[]): number {
+  const ceiling = BigInt(LARGEST_COUNT);
+  let raw = 1n;
+  for (const size of sizes) {
+    raw *= BigInt(size);
+    if (raw > ceiling) {
+      return Infinity;
+    }
+  }
+  return Number(raw);
+}
+
 /**
  * How many parameter sets of 1 to `t` out of `n` parameters there are.
- * Counting stops once the result passes `cap`, so it stays exact.
+ * Counting stops once the sum is uncountable, so it never takes long.
  */
-function countGroups(n: number, t: number, cap: number): number {
-  let count = 0;
-  let sets = 1;
-  for (let size = 1; size <= t && count <= cap; size++) {
-    sets = (sets * (n - size + 1)) / size;
+function countGroups(n: number, t: number): number {
+  const ceiling = BigInt(LARGEST_COUNT);
+  let count = 0n;
+  let sets = 1n;
+  for (let size = 1; size <= t; size++) {
+    // The sets of this size, from those one smaller; the division leaves no rest.
+    sets = (sets * BigInt(n - size + 1)) / BigInt(size);
     count += sets;
+    if (count > ceiling) {
+      return Infinity;
+    }
   }
-  return count;
+  return Number(count);
+}
+
+/**
+ * The value combinations of all parameter sets of each size from 1 to `t`,
+ * counted without building the sets: a new parameter adds, to the sets of
+ * each size, every set one smaller with its domain multiplied in. Only
+ * whole numbers are added and multiplied and no sum ever shrinks, so a
+ * sum is exact unless it passes the largest safe integer.
+ */
+function countCells(sizes: readonly number[], t: number): number[] {
+  // The one set of no parameters has one combination; larger sets start at none.
+  const sums = [1, ...new Array<number>(t).fill(0)];
+  for (const domain of sizes) {
+    for (let size = t; size >= 1; size--) {
+      sums[size] = (sums[size] ?? 0) + (sums[size - 1] ?? 0) * domain;
+    }
+  }
+  return sums.slice(1).map(exact);
+}
+
+/** A count as it is, or Infinity once rounding may have changed it. */
+function exact(count: number): number {
+  return count <= LARGEST_COUNT ? count : Infinity;
+}
+
+/**
+ * Every limit the model is known to pass before it is enumerated. Without
+ * constraints every configuration and every value combination is valid, so
+ * those two counts are known as well. Valid configurations count only for
+ * a search, which keeps them.
+ *
+ * A count past the largest safe integer is beyond any limit. Raising the
+ * other limits the model passes would then change nothing, so only such
+ * counts are reported.
+ */
+function limitProblems(model: Model, demand: Demand, limits: Limits, keep: boolean): Diagnostic[] {
+  const problems = countsOverLimits(model, demand, limits, keep);
+  const beyondAnyLimit = problems.filter((problem) => problem.limit === undefined);
+  return beyondAnyLimit.length > 0 ? beyondAnyLimit : problems;
+}
+
+/** One diagnostic for each count over its limit, in the order of the limits. */
+function countsOverLimits(
+  model: Model,
+  demand: Demand,
+  limits: Limits,
+  keep: boolean,
+): Diagnostic[] {
+  const unconstrained = model.constraints.length === 0;
+  const keptMiB = Math.ceil((demand.raw * BYTES_PER_CONFIGURATION) / 2 ** 20);
+  return [
+    ...rawProblem(demand.raw, limits),
+    ...overLimit(limits, 'maxParameterGroups', {
+      code: 'PARAMETER_GROUPS_EXCEEDED',
+      count: demand.groups,
+      says: (count) =>
+        `Strength ${String(model.strength)} over ${String(model.parameters.length)} parameters needs ${count} parameter groups`,
+      otherwise: 'lower the strength or remove parameters',
+    }),
+    ...overLimit(limits, 'maxInteractionCells', {
+      code: 'INTERACTION_CELLS_EXCEEDED',
+      count: demand.cells,
+      says: (count) => `The parameter groups have ${count} value combinations`,
+      otherwise: `lower the strength or reduce parameters or values; each combination takes about ${String(BYTES_PER_CELL)} bytes of memory`,
+    }),
+    ...(unconstrained && demand.groups !== Infinity
+      ? overLimit(limits, 'maxInteractions', {
+          code: 'INTERACTIONS_EXCEEDED',
+          count: demand.topCells,
+          says: (count) => `The model has ${count} valid interactions`,
+          otherwise:
+            'lower the strength or reduce parameters or values; a report lists every missing interaction',
+        })
+      : []),
+    ...(unconstrained && keep && demand.raw !== Infinity
+      ? overLimit(limits, 'maxValidConfigurations', {
+          code: 'VALID_CONFIGURATIONS_EXCEEDED',
+          count: demand.raw,
+          says: (count) =>
+            `The model has ${count} valid configurations, which a search keeps at ${String(BYTES_PER_CONFIGURATION)} bytes each (about ${String(keptMiB)} MiB)`,
+          otherwise: 'remove parameters or values',
+        })
+      : []),
+  ];
+}
+
+/** The raw configurations against their limit. Past the largest count no limit helps. */
+function rawProblem(raw: number, limits: Limits): Diagnostic[] {
+  if (raw === Infinity) {
+    return [
+      {
+        code: 'RAW_CONFIGURATIONS_UNCOUNTABLE',
+        severity: 'error',
+        message: `The model has more than ${String(LARGEST_COUNT)} raw configurations`,
+        path: '/parameters',
+        hint: 'That is beyond exact enumeration at any limit; remove parameters or values.',
+      },
+    ];
+  }
+  return overLimit(limits, 'maxRawConfigurations', {
+    code: 'RAW_CONFIGURATIONS_EXCEEDED',
+    count: raw,
+    says: (count) => `The model has ${count} raw configurations`,
+    otherwise: 'remove parameters or values',
+  }).map((problem) => ({ ...problem, path: '/parameters' }));
+}
+
+/** A count that may pass a limit, and how the diagnostic for it reads. */
+interface Excess {
+  readonly code: string;
+  readonly count: number;
+  /** The sentence that gives the count, built around the count as text. */
+  readonly says: (count: string) => string;
+  /** What helps other than raising the limit, as the end of a sentence. */
+  readonly otherwise: string;
+}
+
+/**
+ * The diagnostic for a count over its limit, or nothing when it fits. It
+ * names the limit and the value that is enough, unless the count is past
+ * the largest safe integer, which no limit can be.
+ */
+function overLimit(
+  limits: Limits,
+  name: SizeLimit,
+  { code, count, says, otherwise }: Excess,
+): Diagnostic[] {
+  const limit = limits[name];
+  if (count <= limit) {
+    return [];
+  }
+  if (count === Infinity) {
+    return [
+      {
+        code,
+        severity: 'error',
+        message: says(`more than ${String(LARGEST_COUNT)}`),
+        hint: `No limit can be raised that far; ${otherwise}.`,
+      },
+    ];
+  }
+  return [
+    {
+      code,
+      severity: 'error',
+      message: `${says(String(count))}; the limit is ${String(limit)}`,
+      hint: `Raise ${name} to at least ${String(count)}, or ${otherwise}.`,
+      limit: { name, needed: count },
+    },
+  ];
 }
 
 /** All `t`-element parameter sets in lexicographic order of positions. */

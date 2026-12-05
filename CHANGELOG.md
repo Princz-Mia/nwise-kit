@@ -140,3 +140,18 @@ it is released.
   and `suggestCases`), which keeps the valid configurations in memory.
   `analyze`, `check`, `report`, `analyzeMatrix`, `analyzeRun`, `readReport`
   and the Vitest reporter keep none and no longer stop at it.
+- A model over the limits is refused before any work is done, in one
+  `LIMIT_EXCEEDED` error that lists every limit it passes: raw
+  configurations, parameter groups, their value combinations and, for a
+  model without constraints, its valid interactions and, in a search, its
+  valid configurations. Each diagnostic gives the exact value its limit
+  needs, in the hint and in a new `limit` field, `{ name, needed }`.
+  `PARAMETER_GROUPS_EXCEEDED` and `INTERACTION_CELLS_EXCEEDED` are
+  `LIMIT_EXCEEDED` now instead of `ANALYSIS_INCOMPLETE`; the exit code is 3
+  as before. A count past 9,007,199,254,740,991 cannot be exact and is
+  refused whatever the limits, for raw configurations with the diagnostic
+  `RAW_CONFIGURATIONS_UNCOUNTABLE`. The error then lists only the counts
+  past that number, because raising the other limits would not help.
+- The manifest of the Vitest reporter records, for a matrix that could not
+  be analysed, what the diagnostics of the error say after its message,
+  such as the count and the limit for each limit the model passes.
