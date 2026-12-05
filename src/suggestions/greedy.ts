@@ -148,7 +148,7 @@ export function suggestForInputs(
   const hashes = { modelHash: modelHash(model), matrixHash: matrixHash(model, cases) };
   const run =
     basis === 'declared' ? undefined : runtimeBasis(basis, options.evidence, hashes, cases);
-  const universe = buildUniverse(model, limits);
+  const universe = buildUniverse(model, limits, { keepConfigurations: true });
 
   const covered = new CoverageSet(universe);
   for (const testCase of run?.counted ?? cases) {
@@ -233,8 +233,13 @@ export function supplement(
   const n = universe.model.parameters.length;
   const count = universe.validConfigurations;
   const groups = universe.groups;
+  const store = universe.configurations;
+  if (store === null) {
+    throw new Error('Internal error: the search needs a universe that kept its configurations');
+  }
   const chosen = new Uint8Array(count);
-  const candidate = (i: number): Int32Array => universe.configurations.subarray(i * n, i * n + n);
+  // The candidate being scored, and after a pass the one that was chosen.
+  const x = new Int32Array(n);
   const picks: Selection[] = [];
   let work = 0;
 
@@ -254,7 +259,7 @@ export function supplement(
       if (work + groups.length > workBudget) {
         return { picks, stopReason: 'work-budget', work };
       }
-      const x = candidate(i);
+      store.read(i, x);
       let gain = 0;
       for (let g = 0; g < groups.length; g++) {
         work++;
@@ -274,7 +279,7 @@ export function supplement(
       );
     }
     chosen[best] = 1;
-    const x = candidate(best);
+    store.read(best, x);
     covered.add(x);
     picks.push({ indices: Array.from(x), gain: bestGain, projected: covered.metric() });
   }

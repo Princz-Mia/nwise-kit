@@ -42,3 +42,13 @@ it is released.
   passed coverage per run with retries, skips, filters and crashes handled.
   Supports Vitest 5.1.
 - JSON Schemas for models, matrices, reports and suggestions.
+
+### Changed
+
+- Measuring coverage no longer keeps the valid configurations in memory,
+  and a search keeps each as one number instead of one per parameter. The
+  saving grows with the model, so it shows mainly once `limits` are raised
+  past their defaults: a model with 14 three-valued parameters, which the
+  defaults refuse, is then analysed in about 50 MB instead of 1.3 GB, and
+  models whose parameters times valid configurations reach 134 million no
+  longer fail with `Invalid array length`.

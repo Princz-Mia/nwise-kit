@@ -5,6 +5,7 @@ import type { Diagnostic } from '../errors.js';
 import type { Limits } from '../model/limits.js';
 import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
+import { ConfigurationStore } from './configurations.js';
 
 /**
  * Upper bound on interaction cells (valid or not) held in memory across
@@ -53,8 +54,11 @@ export interface Level {
 export interface Universe extends Level {
   readonly model: Model;
   readonly rawConfigurations: number;
-  /** Valid configurations in canonical enumeration order, `n` indices each. */
-  readonly configurations: Int32Array;
+  /**
+   * Valid configurations in canonical enumeration order, or null unless
+   * the universe was built with `keepConfigurations`.
+   */
+  readonly configurations: ConfigurationStore | null;
   readonly validConfigurations: number;
   /** Strengths 1 up to the model strength, in that order. */
   readonly levels: readonly Level[];
@@ -65,6 +69,11 @@ export interface Universe extends Level {
 export interface UniverseOptions {
   /** Millisecond clock; replaceable so tests can exercise the time limit. */
   readonly now?: () => number;
+  /**
+   * Keep every valid configuration, at 8 bytes each, for a search over
+   * them. Measuring coverage does not need them, so the default is false.
+   */
+  readonly keepConfigurations?: boolean;
 }
 
 /**
@@ -127,11 +136,11 @@ export function buildUniverse(
   const top = strength - 1;
   const constraints: readonly CompiledConstraint[] = compileConstraints(model);
 
-  const found: number[] = [];
   let validCount = 0;
   const x = new Int32Array(n);
   let work = 0;
   const total = Number(raw);
+  const store = options.keepConfigurations === true ? new ConfigurationStore(sizes, total) : null;
 
   for (let k = 0; k < total; k++) {
     if (++work >= CLOCK_INTERVAL) {
@@ -150,9 +159,8 @@ export function buildUniverse(
           `The model has more than ${String(limits.maxValidConfigurations)} valid configurations`,
         );
       }
-      for (let i = 0; i < n; i++) {
-        found.push(x[i] ?? 0);
-      }
+      // The loop index is the rank of `x` in the canonical enumeration.
+      store?.add(k);
       work += groupCount;
       for (let l = 0; l < strength; l++) {
         const groups = levelGroups[l] as Group[];
@@ -208,7 +216,7 @@ export function buildUniverse(
     ...(levels[top] as Level),
     model,
     rawConfigurations: total,
-    configurations: Int32Array.from(found),
+    configurations: store,
     validConfigurations: validCount,
     levels,
     // Single-parameter groups are in parameter order, so group p's cells are p's values.

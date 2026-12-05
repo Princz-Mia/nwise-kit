@@ -1,10 +1,15 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { analyzeMatrix } from '../../../src/coverage/analyze.js';
+import { CONFIGURATIONS_PER_CHUNK } from '../../../src/coverage/configurations.js';
+import { CoverageSet } from '../../../src/coverage/coverage.js';
+import { buildUniverse } from '../../../src/coverage/universe.js';
 import { NwiseKitError } from '../../../src/errors.js';
+import { DEFAULT_LIMITS } from '../../../src/model/limits.js';
+import { validateModel } from '../../../src/model/validate-model.js';
 import type { SuggestCasesOptions } from '../../../src/suggestions/greedy.js';
-import { suggestCases } from '../../../src/suggestions/greedy.js';
-import { golden, goldenRows } from '../../fixtures/models.js';
+import { suggestCases, supplement } from '../../../src/suggestions/greedy.js';
+import { golden, goldenRows, switchRows, switches } from '../../fixtures/models.js';
 import type { Assignment } from '../../reference/brute-force.js';
 import { holds } from '../../reference/brute-force.js';
 import { naiveGreedy } from '../../reference/naive-greedy.js';
@@ -103,6 +108,50 @@ describe('suggestCases on the reference model', () => {
     expect(none.recommendations).toEqual([]);
     expect(none.stopReason).toBe('work-budget');
     expect(none.projected).toEqual(none.baseline);
+  });
+
+  test('refuses to search a universe that did not keep its configurations', () => {
+    const universe = buildUniverse(validateModel(golden), DEFAULT_LIMITS);
+    expect(() => supplement(universe, new CoverageSet(universe), 100_000, 1, 1000)).toThrow(
+      /Internal error/,
+    );
+  });
+});
+
+describe('suggestCases over more configurations than one chunk holds', () => {
+  const OFF = '0'.repeat(17);
+  const ALL_BUT_LAST = `${'1'.repeat(16)}0`;
+  const ALL = '1'.repeat(17);
+  // Each full pass checks every remaining candidate against the 136 pair groups.
+  const PASS = (CONFIGURATIONS_PER_CHUNK + 1) * 136;
+
+  test('scores every candidate on both sides of the chunk boundary', () => {
+    const result = suggestCases({ model: switches, cases: [], maxNewCases: 2 });
+    expect(configs(result)).toEqual([OFF, ALL_BUT_LAST]);
+    expect(result.recommendations.map((r) => r.gain)).toEqual([136, 136]);
+    expect(result.baseline).toMatchObject({ covered: 0, total: 528 });
+    expect(result.projected).toMatchObject({ covered: 272, total: 528 });
+    expect(result.stopReason).toBe('case-budget');
+    expect(result.work.used).toBe(PASS + PASS - 136);
+    expect(result.work.used).toBe(17_825_928);
+  });
+
+  test('picks the one configuration in the second chunk when it gains the most', () => {
+    // Ten rows with the last switch off cover every pair that does not have it on:
+    // two switches differ in some binary digit of their positions.
+    const digits = [0, 1, 2, 3].flatMap((digit) =>
+      [0, 1].map(
+        (flip) => `${Array.from({ length: 16 }, (_, p) => ((p >> digit) & 1) ^ flip).join('')}0`,
+      ),
+    );
+    const cases = switchRows(OFF, ALL_BUT_LAST, ...digits);
+    const result = suggestCases({ model: switches, cases });
+    expect(result.baseline).toMatchObject({ covered: 512, total: 528 });
+    expect(configs(result)).toEqual([ALL]);
+    expect(result.recommendations.map((r) => r.gain)).toEqual([16]);
+    expect(result.projected).toMatchObject({ covered: 528, total: 528 });
+    expect(result.stopReason).toBe('target-reached');
+    expect(result.work.used).toBe(PASS);
   });
 });
 
