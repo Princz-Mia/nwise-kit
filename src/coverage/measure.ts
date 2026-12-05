@@ -1,5 +1,5 @@
 import type { Interaction, Metric } from './coverage.js';
-import { CoverageSet } from './coverage.js';
+import { CoverageSet, HEAP_BYTES_PER_INTERACTION } from './coverage.js';
 import type { Universe } from './universe.js';
 
 /** Exact coverage of one set of configurations, at every level the analysis reports. */
@@ -13,9 +13,16 @@ export interface Measurement {
   readonly missing: readonly Interaction[];
 }
 
+/**
+ * Measures the coverage of `configurations`. `kept` holds the measurements
+ * the caller keeps beside this one. Their lists of missing interactions
+ * share Node's heap with the new list, so the new list is refused unless
+ * all of them fit together.
+ */
 export function measure(
   universe: Universe,
   configurations: readonly (readonly number[])[],
+  kept: readonly Measurement[] = [],
 ): Measurement {
   const sets = universe.levels.map((level) => {
     const set = new CoverageSet(universe, level);
@@ -25,10 +32,11 @@ export function measure(
     return set;
   });
   const top = sets.at(-1) as CoverageSet;
+  const listed = kept.reduce((sum, measurement) => sum + measurement.missing.length, 0);
   return {
     metric: top.metric(),
     profile: sets.map((set) => set.metric()),
     groups: top.groupMetrics(),
-    missing: top.missing(),
+    missing: top.missing(listed * HEAP_BYTES_PER_INTERACTION),
   };
 }
