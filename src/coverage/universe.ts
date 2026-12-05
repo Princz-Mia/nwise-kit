@@ -161,6 +161,7 @@ export function buildUniverse(
     if (clock.active && ++work >= CLOCK_INTERVAL) {
       work = 0;
       clock.check();
+      clock.report({ phase: 'enumeration', visited: k, total, valid: validCount });
     }
     if (satisfiesAll(constraints, x)) {
       if (++validCount > validLimit) {

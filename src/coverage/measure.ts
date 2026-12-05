@@ -50,16 +50,24 @@ export function measure(
  */
 export function addAll(
   set: CoverageSet,
-  rows: Iterable<ArrayLike<number>>,
+  rows: readonly ArrayLike<number>[],
   groups: number,
   clock: Clock,
 ): void {
   let work = 0;
+  let done = 0;
   for (const row of rows) {
     set.add(row);
+    done++;
     if (clock.active && (work += groups) >= CLOCK_INTERVAL) {
       work = 0;
       clock.check();
+      clock.report({
+        phase: 'coverage',
+        strength: set.level.strength,
+        rows: done,
+        total: rows.length,
+      });
     }
   }
 }
