@@ -253,6 +253,14 @@ applies to `suggest` and `generate` only, which keep the valid
 configurations in memory; `analyze`, `check` and `report` do not keep them
 and are not held to it.
 
+`check`, `report` and `suggest --run` redo the analysis of the report they
+read, under the default limits and not under the limits the report
+records. A report made with raised limits reads like any other when its
+model fits the defaults. When the model needed the raise, reading stops
+with exit code 3 like the analysis of that model would, and the error also
+says which limits the report was produced with. In the library,
+`readReport` takes the `limits` to read under.
+
 Running out of memory is exit code 3 as well: the error names what did not
 fit and what to reduce. One case cannot be reported that way. When Node's
 own heap fills up, Node ends the process with exit code 134 and a
@@ -424,15 +432,23 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   file only with `--force`.
 - Input is treated as untrusted. Models, matrices and reports are validated
   strictly, analysis is bounded by explicit limits, and reading a report
-  recomputes its counts instead of trusting them, with a ceiling on the
-  resources a report may ask for.
+  recomputes its counts instead of trusting them.
+- A report cannot raise limits. Reading recomputes it under the limits you
+  read it with: the defaults on the command line, and the `limits` option
+  of `readReport` in the library. The limits a report records only say how
+  it was produced. They are checked for their form and never applied, so a
+  report cannot ask for more work than you allow. When reading stops at a
+  limit, the error repeats what the report records as a note. Those values
+  are the report's own and are not checked: raise a limit as far as the
+  counts in the error say, and go by the report's record only for a report
+  you trust.
 - Reading a report someone else wrote is bounded by three things. Its
   size: no JSON text can pass about 512 MB, and the command line stops
   reading a file once its text and the values parsed from it are counted
   as more than a third of Node's heap. That count is an estimate and not a
   guarantee; the note on exit code 134 above says what it leaves open, and
-  the library functions do not make it. The size limits, which the model
-  inside the report has to fit. And `analysisTimeMs`, which stops the
+  the library functions do not make it. Your size limits, which the model
+  inside the report has to fit. And your `analysisTimeMs`, which stops the
   enumeration of configurations. The matrix inside may have any number of
   rows and the time limit does not cover measuring them, but a repeated
   row is measured once, so that work grows with the distinct valid

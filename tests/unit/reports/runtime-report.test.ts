@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
 import { parseJson } from '../../../src/model/json.js';
 import { checkCoverage } from '../../../src/reports/check.js';
+import type { ReadReportOptions } from '../../../src/reports/read-report.js';
 import { readReport } from '../../../src/reports/read-report.js';
 import type { RuntimeReport } from '../../../src/reports/report.js';
 import { createRuntimeReport, formatReport } from '../../../src/reports/report.js';
@@ -42,9 +43,9 @@ function stored(report: RuntimeReport): Mutable<RuntimeReport> {
   return JSON.parse(formatReport(report)) as Mutable<RuntimeReport>;
 }
 
-function rejection(input: unknown): NwiseKitError {
+function rejection(input: unknown, options?: ReadReportOptions): NwiseKitError {
   try {
-    readReport(input);
+    readReport(input, options);
   } catch (error) {
     if (error instanceof NwiseKitError) {
       return error;
@@ -110,13 +111,22 @@ describe('runtime reports', () => {
     ]);
   });
 
-  test('place a model over its stored limits at the model, not at the evidence', () => {
-    const edited = stored(report);
-    edited.limits.maxRawConfigurations = 7;
-    const error = rejection(edited);
+  test('place a model over the limits of the reader at the model, not at the evidence', () => {
+    const error = rejection(stored(report), { limits: { maxRawConfigurations: 7 } });
     expect(error.code).toBe('LIMIT_EXCEEDED');
     expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
       ['RAW_CONFIGURATIONS_EXCEEDED', '/model/parameters'],
+      ['REPORT_LIMITS_HIGHER', '/limits/maxRawConfigurations'],
+    ]);
+  });
+
+  test('are rejected when their recorded limits could not have produced them', () => {
+    const edited = stored(report);
+    edited.limits.maxRawConfigurations = 7;
+    const error = rejection(edited);
+    expect(error.code).toBe('INVALID_REPORT');
+    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['REPORT_INCONSISTENT', '/limits/maxRawConfigurations'],
     ]);
   });
 
