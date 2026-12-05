@@ -89,8 +89,8 @@ export interface SuggestionResult {
   readonly stopReason: StopReason;
   /** Interactions still missing after the recommendations. */
   readonly remaining: readonly Interaction[];
-  /** Candidate-interaction membership checks used, and the budget. */
-  readonly work: { readonly used: number; readonly budget: number };
+  /** Candidate-interaction membership checks used, and the budget; null when there was none. */
+  readonly work: { readonly used: number; readonly budget: number | null };
   readonly diagnostics: readonly Diagnostic[];
   readonly limits: Limits;
   readonly durationMs: number;
@@ -176,7 +176,8 @@ export function suggestForInputs(
     covered,
     targetThousandths,
     maxNewCases,
-    limits.suggestionWork,
+    // No work limit is a budget no amount of work reaches.
+    limits.suggestionWork ?? Infinity,
   );
   const matches = casesByConfiguration(cases);
 

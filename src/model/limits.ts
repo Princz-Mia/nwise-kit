@@ -13,9 +13,10 @@ export interface Limits {
   /** Value combinations of those sets, valid or not, held in memory. */
   readonly maxInteractionCells: number;
   readonly maxInteractions: number;
-  readonly analysisTimeMs: number;
-  /** Candidate-interaction membership checks allowed while generating suggestions. */
-  readonly suggestionWork: number;
+  /** Milliseconds allowed for enumerating the model; null means no time limit. */
+  readonly analysisTimeMs: number | null;
+  /** Candidate-interaction membership checks allowed while generating suggestions; null means no limit. */
+  readonly suggestionWork: number | null;
 }
 
 export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
@@ -36,6 +37,12 @@ export const LIMIT_NAMES: readonly (keyof Limits)[] = Object.freeze(
   Object.keys(DEFAULT_LIMITS) as (keyof Limits)[],
 );
 
+/** The limits that may be null, which switches them off. */
+export const NULLABLE_LIMITS: readonly (keyof Limits)[] = Object.freeze([
+  'analysisTimeMs',
+  'suggestionWork',
+] as const);
+
 /** One line on what each limit bounds, for help texts and documentation. */
 export const LIMIT_HELP: Readonly<Record<keyof Limits, string>> = Object.freeze({
   maxParameters: 'Parameters in the model',
@@ -46,14 +53,17 @@ export const LIMIT_HELP: Readonly<Record<keyof Limits, string>> = Object.freeze(
   maxParameterGroups: 'Parameter sets of sizes 1 to the strength',
   maxInteractionCells: 'Value combinations of those sets, valid or not',
   maxInteractions: 'Valid interactions at the model strength; decides the report size',
-  analysisTimeMs: 'Milliseconds to enumerate the model',
-  suggestionWork: 'Checks made while choosing cases',
+  analysisTimeMs: 'Milliseconds to enumerate the model; null for no time limit',
+  suggestionWork: 'Checks made while choosing cases; null for no limit',
 });
 
-/** Applies overrides to the defaults; each limit must be a positive safe integer. */
+/**
+ * Applies overrides to the defaults. Each limit must be a positive safe
+ * integer; the limits on time and work may also be null, for no limit.
+ */
 export function resolveLimits(overrides: Partial<Limits> = {}): Limits {
   const diagnostics: Diagnostic[] = [];
-  const resolved: Record<string, number> = { ...DEFAULT_LIMITS };
+  const resolved: Record<string, number | null> = { ...DEFAULT_LIMITS };
   for (const key of Object.keys(overrides)) {
     const value: unknown = (overrides as Record<string, unknown>)[key];
     if (!LIMIT_NAMES.includes(key as keyof Limits)) {
@@ -63,20 +73,34 @@ export function resolveLimits(overrides: Partial<Limits> = {}): Limits {
         message: `Unknown limit "${key}"`,
         hint: `Known limits: ${LIMIT_NAMES.join(', ')}.`,
       });
-    } else if (value === undefined) {
       continue;
-    } else if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-      diagnostics.push({
-        code: 'INVALID_LIMIT',
-        severity: 'error',
-        message: `Limit "${key}" must be a positive integer`,
-      });
+    }
+    if (value === undefined) {
+      continue;
+    }
+    const problem = limitProblem(key as keyof Limits, value);
+    if (problem === null) {
+      resolved[key] = value as number | null;
     } else {
-      resolved[key] = value;
+      diagnostics.push({ code: 'INVALID_LIMIT', severity: 'error', message: problem });
     }
   }
   if (diagnostics.length > 0) {
     throw new NwiseKitError('INVALID_LIMITS', 'Invalid resource limits', diagnostics);
   }
   return resolved as unknown as Limits;
+}
+
+/** What is wrong with `value` as the limit `key`, or null when it is acceptable. */
+function limitProblem(key: keyof Limits, value: unknown): string | null {
+  const nullable = NULLABLE_LIMITS.includes(key);
+  if (value === null) {
+    return nullable
+      ? null
+      : `Limit "${key}" must be a positive integer; only ${NULLABLE_LIMITS.join(' and ')} may be null`;
+  }
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    return `Limit "${key}" must be a positive integer${nullable ? ' or null' : ''}`;
+  }
+  return null;
 }
