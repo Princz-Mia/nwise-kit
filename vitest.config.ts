@@ -15,6 +15,9 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['tests/unit/**/*.test.ts'],
+          // Some tests visit hundreds of thousands of configurations. They take two
+          // seconds here and more than five on a shared runner that measures coverage.
+          testTimeout: 30_000,
         },
       },
       {
