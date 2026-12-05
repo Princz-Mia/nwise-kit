@@ -434,9 +434,9 @@ than in a public issue.
 - Strength is any whole number from one (every value) to the number of
   parameters (every valid configuration); every interaction in a model has
   the same strength. Higher strengths grow quickly, so large models may
-  exceed the limits. The strengths up to the chosen one may span at most
-  131,072 parameter groups, a bound first passed by full strength over 18
-  parameters or strength 7 over 20.
+  exceed the limits. By default the strengths up to the chosen one may span
+  at most 131,072 parameter groups (`maxParameterGroups`), a bound first
+  passed by full strength over 18 parameters or strength 7 over 20.
 - Analysis is exact and bounded: models over the
   resource limits are rejected rather than approximated.
 - Generated configurations are test data. You still arrange the state,

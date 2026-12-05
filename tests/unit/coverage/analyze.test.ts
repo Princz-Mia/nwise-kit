@@ -302,12 +302,46 @@ describe('analyzeMatrix limits', () => {
       strength: count,
       parameters: Object.fromEntries(Array.from({ length: count }, (_, i) => [`p${String(i)}`, [0]])),
     });
-    // Full strength over n parameters has 2^n - 1 groups; the bound is 2^17.
+    // Full strength over n parameters has 2^n - 1 groups; the default limit is 2^17.
     expect(analyzeMatrix({ model: single(17), cases: [] }).universe.interactions).toBe(1);
     const error = rejection(() => analyzeMatrix({ model: single(18), cases: [] }));
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(error.message).toBe(
+      'Strength 18 over 18 parameters needs more than 131072 parameter groups',
+    );
     expect(error.diagnostics[0]?.code).toBe('PARAMETER_GROUPS_EXCEEDED');
-    expect(error.diagnostics[0]?.hint).toBe('Lower the strength or remove parameters.');
+    expect(error.diagnostics[0]?.hint).toBe(
+      'Lower the strength or remove parameters, or raise maxParameterGroups.',
+    );
+    const raised = { maxParameterGroups: 2 ** 18 - 1 };
+    expect(
+      analyzeMatrix({ model: single(18), cases: [], limits: raised }).universe.interactions,
+    ).toBe(1);
+  });
+
+  test('accepts a model exactly at the limits on groups and cells and rejects one past them', () => {
+    // The golden model has 3 single and 3 pair groups, of 3 x 2 and 3 x 4 value combinations.
+    const atLimits = { maxParameterGroups: 6, maxInteractionCells: 18 };
+    expect(
+      analyzeMatrix({ model: golden, cases: [], limits: atLimits }).universe.interactions,
+    ).toBe(11);
+    const overGroups = rejection(() =>
+      analyzeMatrix({ model: golden, cases: [], limits: { maxParameterGroups: 5 } }),
+    );
+    expect(overGroups.message).toBe(
+      'Strength 2 over 3 parameters needs more than 5 parameter groups',
+    );
+    const overCells = rejection(() =>
+      analyzeMatrix({ model: golden, cases: [], limits: { maxInteractionCells: 17 } }),
+    );
+    expect(overCells.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(overCells.message).toBe(
+      'The parameter groups have 18 value combinations; the limit is 17',
+    );
+    expect(overCells.diagnostics[0]).toMatchObject({
+      code: 'INTERACTION_CELLS_EXCEEDED',
+      hint: 'Lower the strength, reduce parameters or domain values, or raise maxInteractionCells.',
+    });
   });
 
   test('looks at the clock more often when each configuration updates many groups', () => {

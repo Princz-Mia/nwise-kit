@@ -181,16 +181,24 @@
       "additionalProperties": false,
       "required": [
         "maxParameters",
-        "maxRawConfigurations",
-        "maxValidConfigurations",
-        "maxInteractions",
         "maxConstraintDepth",
         "maxConstraintNodes",
+        "maxRawConfigurations",
+        "maxValidConfigurations",
+        "maxParameterGroups",
+        "maxInteractionCells",
+        "maxInteractions",
         "analysisTimeMs",
         "suggestionWork"
       ],
       "properties": {
         "maxParameters": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "maxConstraintDepth": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "maxConstraintNodes": {
           "$ref": "#/$defs/positiveInteger"
         },
         "maxRawConfigurations": {
@@ -199,13 +207,13 @@
         "maxValidConfigurations": {
           "$ref": "#/$defs/positiveInteger"
         },
+        "maxParameterGroups": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "maxInteractionCells": {
+          "$ref": "#/$defs/positiveInteger"
+        },
         "maxInteractions": {
-          "$ref": "#/$defs/positiveInteger"
-        },
-        "maxConstraintDepth": {
-          "$ref": "#/$defs/positiveInteger"
-        },
-        "maxConstraintNodes": {
           "$ref": "#/$defs/positiveInteger"
         },
         "analysisTimeMs": {

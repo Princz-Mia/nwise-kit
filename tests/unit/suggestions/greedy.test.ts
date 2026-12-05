@@ -279,7 +279,7 @@ describe('requireExactKeys', () => {
       'The search cannot order 68719476736 configurations over 131071 parameter groups exactly',
     );
     expect(error.diagnostics[0]).toMatchObject({ code: 'SEARCH_TOO_LARGE', severity: 'error' });
-    expect(error.diagnostics[0]?.hint).toContain('maxValidConfigurations');
+    expect(error.diagnostics[0]?.hint).toBe('Lower maxValidConfigurations or maxParameterGroups.');
   });
 });
 

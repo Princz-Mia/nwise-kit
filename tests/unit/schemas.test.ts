@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { NwiseKitError } from '../../src/errors.js';
 import { validateMatrix } from '../../src/model/cases.js';
 import { parseJson } from '../../src/model/json.js';
+import { LIMIT_NAMES } from '../../src/model/limits.js';
 import { validateModel } from '../../src/model/validate-model.js';
 import { checkout, golden } from '../fixtures/models.js';
 
@@ -109,5 +110,25 @@ describe('matrix schema', () => {
   ])('rejects %s', (_name, input) => {
     expect(matrixSchema(input)).toBe(false);
     expect(rejectedByValidator(() => validateMatrix(input, model))).toBe(true);
+  });
+});
+
+describe.each(['report', 'suggestions'])('the limits in the %s schema', (name) => {
+  interface Schema {
+    readonly properties: {
+      readonly limits: {
+        readonly additionalProperties: boolean;
+        readonly required: readonly string[];
+        readonly properties: Readonly<Record<string, unknown>>;
+      };
+    };
+  }
+  const schema = read(`schemas/${name}.schema.json`) as Schema;
+  const limits = schema.properties.limits;
+
+  test('are the limits of the library, all required and no others', () => {
+    expect(limits.required).toEqual(LIMIT_NAMES);
+    expect(Object.keys(limits.properties)).toEqual(LIMIT_NAMES);
+    expect(limits.additionalProperties).toBe(false);
   });
 });

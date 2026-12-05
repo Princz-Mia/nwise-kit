@@ -10,6 +10,11 @@ export interface Diagnostic {
   readonly caseIds?: readonly string[];
   /** What the user can do about it. */
   readonly hint?: string;
+  /**
+   * The limit that stopped the work, by its name in `Limits`, and the
+   * smallest value that would have been enough, when that is known.
+   */
+  readonly limit?: { readonly name: string; readonly needed?: number };
 }
 
 export type ErrorCode =
