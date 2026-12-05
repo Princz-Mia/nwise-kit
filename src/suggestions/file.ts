@@ -3,6 +3,7 @@ import { NwiseKitError } from '../errors.js';
 import { checkObject, Issues, isRecord } from '../model/shape.js';
 import type { CaseInput, MatrixInput } from '../model/cases.js';
 import type { Recommendation, SuggestionResult } from './greedy.js';
+import { ALGORITHM } from './greedy.js';
 
 export const SUGGESTIONS_SCHEMA_VERSION = 1;
 
@@ -112,8 +113,9 @@ function isTarget(value: unknown): boolean {
 
 /**
  * Reads a suggestions file for display. Every field that is shown is
- * checked, and the file must belong to the expected matrix.
- * Recommendations are projections, so nothing is recomputed.
+ * checked, and the file must belong to the expected matrix and come from
+ * this version of the search. Recommendations are projections, so nothing
+ * is recomputed.
  */
 export function readSuggestionsFile(input: unknown, matrixHash: string): SuggestionsFile {
   const issues = new Issues();
@@ -135,6 +137,13 @@ export function readSuggestionsFile(input: unknown, matrixHash: string): Suggest
     const invalid = (path: string, message: string): void => {
       issues.error('INVALID_TYPE', path, message);
     };
+    // Work figures and budget stops mean something else under another search.
+    if (input['algorithm'] !== ALGORITHM) {
+      invalid(
+        '/algorithm',
+        'The suggestions were made by a different version of the search; regenerate them',
+      );
+    }
     if (!BASES.includes(input['basis'])) {
       invalid('/basis', 'basis must be declared, observed or passed');
     }
