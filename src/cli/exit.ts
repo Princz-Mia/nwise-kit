@@ -1,5 +1,6 @@
 import type { ErrorCode } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
+import { isAllocationFailure } from '../memory.js';
 import { neutralize, renderDiagnostic } from '../reports/terminal.js';
 import { FileError } from './files.js';
 
@@ -43,6 +44,10 @@ export function renderError(error: unknown): string {
   }
   if (error instanceof FileError) {
     return `nwise-kit: ${neutralize(error.message)}\n`;
+  }
+  // The allocations the engine expects to fail report it themselves; this is for any other.
+  if (isAllocationFailure(error)) {
+    return `nwise-kit: out of memory: ${neutralize(error.message)}. Lower the limits you raised or reduce the model.\n`;
   }
   const message = error instanceof Error ? error.message : String(error);
   return `nwise-kit: internal error: ${neutralize(message)}\n`;
