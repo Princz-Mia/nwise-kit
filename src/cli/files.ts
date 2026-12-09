@@ -11,23 +11,70 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { NwiseKitError } from '../errors.js';
-import { parseJson } from '../model/json.js';
+import { lastingHeap } from '../memory.js';
+import { parseJsonWithin } from '../model/json.js';
 
 /** A file could not be read or written. Maps to exit code 3. */
 export class FileError extends Error {
   override readonly name = 'FileError';
 }
 
-/** Reads and strictly parses a JSON file; parse errors name the file. */
+/**
+ * How many times what a file takes, its text and the values parsed from it
+ * together, Node's heap for values that stay has to hold. The rest is for
+ * what a command builds from the file: its rows are validated, copied into
+ * a report and written out again. Measured with Node 24 on Windows, a
+ * command needed up to 2.8 times what its file took.
+ */
+const HEAP_PER_FILE = 3;
+
+/**
+ * Why a file that takes about `needed` bytes of Node's heap is not read.
+ * `counted` says what the figure stands for.
+ */
+function noRoom(needed: number, counted: string): string {
+  const mebibytes = (bytes: number): string => String(Math.ceil(bytes / 2 ** 20));
+  return `${counted} about ${mebibytes(needed)} MiB of Node's heap, more than the third of ${mebibytes(lastingHeap())} MiB that a file may take; NODE_OPTIONS=--max-old-space-size=${mebibytes(needed * HEAP_PER_FILE)} or more makes room`;
+}
+
+/**
+ * Reads and strictly parses a JSON file; parse errors name the file. A
+ * full heap ends the process with no error to catch, so a file that would
+ * fill it is refused first: unread when its text alone is too much, and
+ * otherwise as soon as the values parsed from it are counted as too much.
+ * The count is an estimate, and so is the share left for the command.
+ */
 export function readJsonFile(path: string): unknown {
+  const room = lastingHeap() / HEAP_PER_FILE;
   let text: string;
+  let textBytes: number;
   try {
+    const size = statSync(path).size;
+    if (size > room) {
+      throw new Error(noRoom(size, 'its text alone takes'));
+    }
     text = readFileSync(path, 'utf8');
+    // Plain ASCII takes a byte a character; any other text is counted at two.
+    textBytes = text.length === size ? size : 2 * text.length;
+    if (textBytes > room) {
+      throw new Error(noRoom(textBytes, 'its text alone takes'));
+    }
   } catch (error) {
     throw new FileError(`Cannot read ${path}: ${reason(error)}`);
   }
   try {
-    return parseJson(text);
+    return parseJsonWithin(text, {
+      bytes: room - textBytes,
+      // The parser stops where the count passes the budget, so the rest of the file is projected.
+      exceeded: (counted, position) => {
+        const read = Math.max(position, 1) / text.length;
+        const percent = String(Math.max(1, Math.floor(read * 100)));
+        const needed = textBytes + counted / read;
+        return new FileError(
+          `Cannot read ${path}: ${noRoom(needed, `going by its first ${percent}%, it is counted as taking`)}`,
+        );
+      },
+    });
   } catch (error) {
     if (error instanceof NwiseKitError) {
       throw new NwiseKitError(error.code, `${path}: ${error.message}`, error.diagnostics);
@@ -153,6 +200,9 @@ function reason(error: unknown): string {
   }
   if (code === 'EACCES' || code === 'EPERM') {
     return 'permission denied';
+  }
+  if (code === 'ERR_STRING_TOO_LONG' || code === 'ERR_FS_FILE_TOO_LARGE') {
+    return 'the file is larger than Node can read as one text (about 512 MB)';
   }
   return error instanceof Error ? error.message : String(error);
 }

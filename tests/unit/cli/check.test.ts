@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import v8 from 'node:v8';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { exampleDir, runCli } from './helpers.js';
 
 let dir: string;
@@ -21,7 +22,30 @@ beforeEach(() => {
   expect(analysed.code).toBe(0);
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('nwise-kit check', () => {
+  test('refuses, with exit code 3, a file of small values that would fill the heap', () => {
+    // 120,000 bytes of text hold 40,000 empty objects, about 2.5 MiB once parsed.
+    const dense = join(dir, 'dense.json');
+    writeFileSync(dense, `[${'{},'.repeat(39_999)}{}]`);
+    const real = v8.getHeapStatistics();
+    vi.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...real, heap_size_limit: 24 * 2 ** 20 });
+    const result = runCli('check', '--input', dense, '--min-coverage', '0');
+    expect(result).toEqual({
+      code: 3,
+      stdout: '',
+      stderr: `nwise-kit: Cannot read ${dense}: going by its first 76%, it is counted as taking about 3 MiB of Node's heap, more than the third of 6 MiB that a file may take; NODE_OPTIONS=--max-old-space-size=8 or more makes room
+`,
+    });
+    // The report of the example is small enough for the same heap.
+    expect(
+      runCli('check', '--input', report, '--metric', 'declared', '--min-coverage', '0').code,
+    ).toBe(0);
+  });
+
   test('exits 0 when declared coverage meets the threshold', () => {
     const result = runCli(
       'check',

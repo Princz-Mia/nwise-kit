@@ -32,6 +32,52 @@ export function canonicalJson(value: unknown): string {
   throw new TypeError(`Canonical JSON cannot represent a ${typeof value}`);
 }
 
+/**
+ * Whether two JSON values have the same canonical form, found without
+ * building either text: object keys in any order, members that are
+ * undefined ignored, arrays by length and then by element, -0 equal to 0.
+ * The comparison stops at the first difference. A value with no canonical
+ * form is the same as nothing, itself included: a number that is not
+ * finite, a gap in an array, anything else JSON cannot hold.
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return a === b && isJsonScalar(a);
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    // By index and not with `every`, which would skip a gap instead of reading it.
+    for (let i = 0; i < a.length; i++) {
+      if (!sameJson(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = definedKeys(left);
+  return (
+    keys.length === definedKeys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
+  );
+}
+
+function isJsonScalar(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === 'boolean' ||
+    typeof value === 'string' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  );
+}
+
+function definedKeys(record: Record<string, unknown>): string[] {
+  return Object.keys(record).filter((key) => record[key] !== undefined);
+}
+
 /** SHA-256 of the UTF-8 encoding of `text`, as lowercase hex. */
 export function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');

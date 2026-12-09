@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { failIndentedJson } from '../../support/json.js';
 import { exampleDir, runCli } from './helpers.js';
 
 let dir: string;
@@ -135,6 +136,19 @@ describe('nwise-kit generate', () => {
     expect(overInput.code).toBe(2);
     expect(overInput.stderr).toContain('OUTPUT_IS_INPUT');
     expect(readFileSync(model, 'utf8')).toBe(before);
+  });
+
+  test('exits 3 and writes nothing when the matrix is too long for one text', () => {
+    failIndentedJson();
+    const result = generate();
+    vi.restoreAllMocks();
+    expect(result.code).toBe(3);
+    expect(result.stderr).toBe(
+      'nwise-kit: ANALYSIS_INCOMPLETE: The matrix is too large to write as one JSON file\n' +
+        '  error OUTPUT_TOO_LARGE: The matrix is too large to write as one JSON file\n' +
+        '    hint: No limit changes this (the ceiling is about 512 MB of text). Ask for fewer new cases or shorten names.\n',
+    );
+    expect(readdirSync(dir)).toEqual(['model.json']);
   });
 
   test('shows help and exits 0', () => {

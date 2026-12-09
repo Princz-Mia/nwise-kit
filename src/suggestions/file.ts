@@ -1,5 +1,6 @@
 import { parseThreshold } from '../coverage/threshold.js';
 import { NwiseKitError } from '../errors.js';
+import { toJsonText } from '../memory.js';
 import { checkObject, Issues, isRecord } from '../model/shape.js';
 import type { CaseInput, MatrixInput } from '../model/cases.js';
 import type { Recommendation, SuggestionResult } from './greedy.js';
@@ -26,9 +27,12 @@ export function createSuggestionsFile(
   };
 }
 
-/** Serialises a suggestions file as indented JSON with a trailing newline. */
+/**
+ * Serialises a suggestions file as indented JSON with a trailing newline.
+ * A file too long for one text is an error, not a file cut short.
+ */
 export function formatSuggestions(file: SuggestionsFile): string {
-  return `${JSON.stringify(file, null, 2)}\n`;
+  return toJsonText(file, 'The suggestions file', 'Lower the strength or shorten names.');
 }
 
 const FILE_KEYS = [

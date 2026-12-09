@@ -4,6 +4,7 @@ import { readReport } from '../../../src/reports/read-report.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import type { StaticReport } from '../../../src/reports/report.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
+import { reversedKeys } from '../../support/json.js';
 
 const report = createStaticReport({
   model: golden,
@@ -69,6 +70,66 @@ describe('readReport', () => {
     const edited = stored();
     edited.missing.declared.pop();
     expect(issues(edited)).toEqual([['REPORT_INCONSISTENT', '/missing']]);
+  });
+
+  test('rejects a missing list of the right length with one value changed', () => {
+    const value = stored();
+    at(value.missing.declared, 4).values[1] = 7;
+    expect(issues(value)).toEqual([['REPORT_INCONSISTENT', '/missing']]);
+
+    const index = stored();
+    at(index.missing.declared, 0).indices[0] = 1;
+    expect(issues(index)).toEqual([['REPORT_INCONSISTENT', '/missing']]);
+
+    const extra = stored();
+    extra.missing.declared.push(at(extra.missing.declared, 0));
+    expect(issues(extra)).toEqual([['REPORT_INCONSISTENT', '/missing']]);
+  });
+
+  test('rejects a stored value of another shape', () => {
+    expect(issues({ ...stored(), groups: {} })).toEqual([['REPORT_INCONSISTENT', '/groups']]);
+    expect(issues({ ...stored(), metrics: [] })).toEqual([['REPORT_INCONSISTENT', '/metrics']]);
+    expect(issues({ ...stored(), strength: '2' })).toEqual([['REPORT_INCONSISTENT', '/strength']]);
+    expect(issues({ ...stored(), diagnostics: null })).toEqual([
+      ['REPORT_INCONSISTENT', '/diagnostics'],
+    ]);
+    const added = stored();
+    Object.assign(added.universe, { note: 1 });
+    expect(issues(added)).toEqual([['REPORT_INCONSISTENT', '/universe']]);
+  });
+
+  test('rejects a stored list that is only gaps of the right length', () => {
+    const missing = stored();
+    missing.missing.declared = new Array<never>(missing.missing.declared.length);
+    expect(issues(missing)).toEqual([['REPORT_INCONSISTENT', '/missing']]);
+    expect(issues({ ...stored(), groups: new Array<never>(report.groups.length) })).toEqual([
+      ['REPORT_INCONSISTENT', '/groups'],
+    ]);
+    expect(issues({ ...stored(), profile: new Array<never>(report.profile.length) })).toEqual([
+      ['REPORT_INCONSISTENT', '/profile'],
+    ]);
+  });
+
+  test('rejects a stored number that JSON cannot hold', () => {
+    const value = stored();
+    value.metrics.declared.percentage = Number.NaN;
+    expect(issues(value)).toEqual([['REPORT_INCONSISTENT', '/metrics']]);
+  });
+
+  test('reads a report whose object keys are in another order', () => {
+    expect(readReport(reversedKeys(stored()))).toEqual(report);
+  });
+
+  test('takes a stored -0 as 0', () => {
+    const empty = createStaticReport({
+      model: golden,
+      matrix: { schemaVersion: 1, modelId: 'golden', cases: [] },
+      toolVersion: '1.2.3',
+    });
+    const text = formatReport(empty).replace('"covered": 0,', '"covered": -0,');
+    const read = JSON.parse(text) as Mutable<StaticReport>;
+    expect(Object.is(read.metrics.declared.covered, -0)).toBe(true);
+    expect(readReport(read).metrics.declared.covered).toBe(0);
   });
 
   test('rejects a row added to the embedded matrix without new counts', () => {

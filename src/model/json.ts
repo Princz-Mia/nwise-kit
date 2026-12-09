@@ -1,4 +1,6 @@
 import { NwiseKitError } from '../errors.js';
+import type { HeapBudget } from './json-heap.js';
+import { HeapCount, pieceBytes } from './json-heap.js';
 import { appendPointer } from './pointer.js';
 
 const MAX_NESTING = 512;
@@ -27,10 +29,27 @@ export function parseJson(text: string): unknown {
   return new Parser(text).parseDocument();
 }
 
+/**
+ * Parses like `parseJson`, and stops with the budget's error once the
+ * values built so far are counted as more of Node's heap than it allows. A
+ * full heap ends the process with no error to catch, so the count is what
+ * can stop first.
+ */
+export function parseJsonWithin(text: string, budget: HeapBudget): unknown {
+  return new Parser(text, budget).parseDocument();
+}
+
 class Parser {
   private pos = 0;
+  /** The count of what the values take; absent when nothing bounds them. */
+  private readonly heap: HeapCount | undefined;
 
-  constructor(private readonly text: string) {}
+  constructor(
+    private readonly text: string,
+    budget?: HeapBudget,
+  ) {
+    this.heap = budget === undefined ? undefined : new HeapCount(budget, () => this.pos);
+  }
 
   parseDocument(): unknown {
     if (this.text.charCodeAt(0) === 0xfeff) {
@@ -56,7 +75,7 @@ class Parser {
       case '[':
         return this.parseArray(path, depth);
       case '"':
-        return this.parseString(path);
+        return this.parseString(path, true);
       case 't':
         return this.parseLiteral('true', true, path);
       case 'f':
@@ -77,6 +96,7 @@ class Parser {
     this.pos++;
     const result: Record<string, unknown> = {};
     const seen = new Set<string>();
+    this.heap?.object();
     this.skipWhitespace();
     if (this.text[this.pos] === '}') {
       this.pos++;
@@ -88,7 +108,7 @@ class Parser {
         this.fail('Expected a property name in double quotes', path);
       }
       const keyStart = this.pos;
-      const key = this.parseString(path);
+      const key = this.parseString(path, false);
       const childPath = appendPointer(path, key);
       if (seen.has(key)) {
         this.fail(
@@ -99,6 +119,7 @@ class Parser {
         );
       }
       seen.add(key);
+      this.heap?.member(seen.size);
       this.skipWhitespace();
       this.expect(':', childPath);
       this.skipWhitespace();
@@ -125,6 +146,8 @@ class Parser {
   private parseArray(path: string, depth: number): unknown[] {
     this.pos++;
     const result: unknown[] = [];
+    let slots = 0;
+    this.heap?.array();
     this.skipWhitespace();
     if (this.text[this.pos] === ']') {
       this.pos++;
@@ -132,6 +155,9 @@ class Parser {
     }
     for (;;) {
       this.skipWhitespace();
+      if (this.heap !== undefined && result.length === slots) {
+        slots = this.heap.grow(slots);
+      }
       result.push(this.parseValue(appendPointer(path, result.length), depth + 1));
       this.skipWhitespace();
       const next = this.text[this.pos];
@@ -146,10 +172,12 @@ class Parser {
     }
   }
 
-  private parseString(path: string): string {
+  /** Reads a string. A value is `kept` and counted; a key is counted as a member instead. */
+  private parseString(path: string, kept: boolean): string {
     const start = this.pos;
     this.pos++;
     let out = '';
+    let bytes = 0;
     let chunkStart = this.pos;
     for (;;) {
       const code = this.text.charCodeAt(this.pos);
@@ -157,6 +185,9 @@ class Parser {
         this.fail('Unterminated string', path, start);
       }
       if (code === 0x22) {
+        if (kept) {
+          this.heap?.add(bytes + this.chunkBytes(chunkStart, out));
+        }
         out += this.text.slice(chunkStart, this.pos);
         this.pos++;
         return out;
@@ -168,25 +199,34 @@ class Parser {
         this.pos++;
         continue;
       }
+      bytes += this.chunkBytes(chunkStart, out);
       out += this.text.slice(chunkStart, this.pos);
       const escape = this.text.charAt(this.pos + 1);
+      let replacement: string;
       if (escape === 'u') {
         const hex = this.text.slice(this.pos + 2, this.pos + 6);
         if (!HEX4.test(hex)) {
           this.fail('Invalid \\u escape; expected four hexadecimal digits', path);
         }
-        out += String.fromCharCode(Number.parseInt(hex, 16));
+        replacement = String.fromCharCode(Number.parseInt(hex, 16));
         this.pos += 6;
       } else {
-        const replacement = ESCAPES[escape];
-        if (replacement === undefined) {
+        const found = ESCAPES[escape];
+        if (found === undefined) {
           this.fail(`Invalid escape sequence \\${escape}`, path);
         }
-        out += replacement;
+        replacement = found;
         this.pos += 2;
       }
+      bytes += pieceBytes(1, replacement.charCodeAt(0), out !== '');
+      out += replacement;
       chunkStart = this.pos;
     }
+  }
+
+  /** What the characters from `from` up to here add to the string `before` them. */
+  private chunkBytes(from: number, before: string): number {
+    return pieceBytes(this.pos - from, this.text.charCodeAt(from), before !== '');
   }
 
   private parseNumber(path: string): number {
@@ -196,7 +236,9 @@ class Parser {
       return this.fail('Invalid number', path);
     }
     this.pos += match[0].length;
-    return Number(match[0]);
+    const value = Number(match[0]);
+    this.heap?.number(value);
+    return value;
   }
 
   private parseLiteral<T>(word: string, value: T, path: string): T {
