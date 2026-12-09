@@ -1,6 +1,13 @@
-import { describe, expect, test } from 'vitest';
+import os from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { EXIT, exitCodeFor, renderError } from '../../../src/cli/exit.js';
 import { outOfMemory } from '../../../src/memory.js';
+import { exampleDir, runCli } from './helpers.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('renderError', () => {
   test.each([
@@ -36,5 +43,25 @@ describe('renderError', () => {
         '    hint: Lower the strength.\n',
     );
     expect(exitCodeFor(error)).toBe(EXIT.incomplete);
+  });
+});
+
+describe('nwise-kit on a machine too small for the model', () => {
+  test('exits 3 with the reason and a hint instead of an internal error', () => {
+    const dir = exampleDir('golden', ['model.json', 'cases.json']);
+    vi.spyOn(os, 'totalmem').mockReturnValue(16);
+    const model = join(dir, 'model.json');
+    const result = runCli('analyze', '--model', model, '--cases', join(dir, 'cases.json'));
+    expect(result.code).toBe(3);
+    expect(result.stdout).toBe('');
+    const lines = result.stderr.split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toBe(
+      `nwise-kit: ANALYSIS_INCOMPLETE: ${model}: Not enough memory for the interaction tables`,
+    );
+    expect(lines[1]).toMatch(
+      /^ {2}error OUT_OF_MEMORY: Not enough memory for the interaction tables: about .*; no partial result is reported$/,
+    );
+    expect(lines[2]).toBe('    hint: Lower the strength, or reduce parameters or domain values.');
   });
 });

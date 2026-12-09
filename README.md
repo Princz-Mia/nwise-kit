@@ -234,6 +234,18 @@ and the JSON report stay complete.
 | 2         | Invalid arguments, model, matrix or report, an unavailable metric, unsatisfiable model        |
 | 3         | Incomplete analysis, a resource limit, an I/O failure or an internal error                    |
 
+Running out of memory is exit code 3 as well: the error names what did not
+fit and what to reduce. One case cannot be reported that way. When Node's
+own heap fills up, Node ends the process with exit code 134 and a
+`JavaScript heap out of memory` message, and no program can turn that into
+an error of its own. The larger lists are therefore estimated against the
+heap limit before they are built, and refused if they would take more than
+half of it. Lists that one result keeps are counted together: the three
+lists of missing interactions of a runtime analysis, or suggested cases and
+the interactions they leave missing. `NODE_OPTIONS=--max-old-space-size=<MiB>`
+raises that limit. The estimates are rough, so with a heap of a few hundred
+megabytes or less exit code 134 can still happen.
+
 Models, matrices, reports and suggestions have JSON Schemas in [schemas/](schemas/),
 which editors can use for validation and completion. The tool checks more
 than a schema can, such as references to unknown parameters.

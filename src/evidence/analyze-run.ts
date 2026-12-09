@@ -133,8 +133,10 @@ export function analyzeRunInputs(
     universe,
     cases.map((c) => c.indices),
   );
-  const observed = runtimeComplete ? measure(universe, observedCases) : null;
-  const passed = runtimeComplete ? measure(universe, passedCases) : null;
+  // The result keeps all three lists of missing interactions, so each
+  // measurement is told of the ones before it and they must fit together.
+  const observed = runtimeComplete ? measure(universe, observedCases, [declared]) : null;
+  const passed = observed === null ? null : measure(universe, passedCases, [declared, observed]);
 
   return {
     kind: 'runtime',

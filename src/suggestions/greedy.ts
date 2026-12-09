@@ -9,7 +9,7 @@ import type { Diagnostic } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
 import { contribution } from '../evidence/lifecycle.js';
 import { validateEvidence } from '../evidence/validate.js';
-import { allocate } from '../memory.js';
+import { allocate, requireHeap } from '../memory.js';
 import { matrixHash, modelHash } from '../model/canonical.js';
 import type { TestCase } from '../model/cases.js';
 import { caseValues } from '../model/cases.js';
@@ -36,6 +36,16 @@ export type Basis = 'declared' | 'observed' | 'passed';
 export type RecommendationKind = 'add-case' | 'rerun-existing';
 
 export type StopReason = 'target-reached' | 'case-budget' | 'work-budget';
+
+/** About how much of Node's heap one chosen case takes in a result, whatever the model. */
+const HEAP_BYTES_PER_CASE = 440;
+
+/**
+ * About how much more a chosen case takes for each parameter of the model:
+ * a domain index and a value. A value that is a fraction takes about 16
+ * bytes more, which the half of the heap left free absorbs.
+ */
+const HEAP_BYTES_PER_CASE_VALUE = 24;
 
 const TABLES_HINT = 'Lower the strength, or reduce parameters or domain values.';
 
@@ -202,12 +212,22 @@ export function suggestForInputs(
     targetReached: search.stopReason === 'target-reached',
     suggestionComplete: search.stopReason === 'target-reached',
     stopReason: search.stopReason,
-    remaining: covered.missing(),
+    // The list is kept beside the chosen cases, so the two must fit together.
+    remaining: covered.missing(caseHeapBytes(search.picks.length, model.parameters.length)),
     work: { used: search.work, budget: limits.suggestionWork },
     diagnostics: universe.diagnostics,
     limits,
     durationMs: performance.now() - started,
   };
+}
+
+/**
+ * About how much of Node's heap `cases` chosen cases take in a result. A
+ * case holds an index and a value for every parameter, so a wide model
+ * needs more for each.
+ */
+function caseHeapBytes(cases: number, parameters: number): number {
+  return cases * (HEAP_BYTES_PER_CASE + parameters * HEAP_BYTES_PER_CASE_VALUE);
 }
 
 interface Selection {
@@ -448,8 +468,15 @@ export function supplement(
   if (store === null) {
     throw new Error('Internal error: the search needs a universe that kept its configurations');
   }
+  const parameters = universe.model.parameters.length;
+  // Every choice covers a missing interaction, so there are no more choices than those.
+  requireHeap(
+    caseHeapBytes(Math.min(maxNewCases, covered.missingCount), parameters),
+    'the chosen cases',
+    'Ask for fewer cases or lower the strength.',
+  );
   // The candidate being scored, and then the one that was chosen.
-  const x = new Int32Array(universe.model.parameters.length);
+  const x = new Int32Array(parameters);
   const missing = missingInteractions(universe, covered, x);
   // No candidate can gain more than one interaction per open group, so every
   // bound starts there, and a key orders by bound and then by position.
