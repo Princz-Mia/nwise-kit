@@ -188,3 +188,25 @@ it is released.
   refused with `INVALID_LIMITS` wherever limits are taken. `null` used to
   end in a `TypeError`, and a number or an empty array was read as no
   limits.
+- `analysisTimeMs` covers measuring coverage as well as enumerating the
+  model: one time limit runs over both in `analyzeMatrix`, `analyzeRun`,
+  the report functions, `readReport`, the commands built on them and the
+  Vitest reporter. A matrix of many distinct rows over many parameter
+  groups could take far longer than the limit before; now it stops with
+  `ANALYSIS_INCOMPLETE` like an enumeration that takes too long. The
+  message of `ANALYSIS_TIME_EXCEEDED` now starts with
+  `The run did not finish within`, where it said `Enumeration`. Without a
+  time limit the clock is not read.
+- `analysisTimeMs` covers the search of `suggest`, `generate` and
+  `suggestCases` too, so it is the time limit of a whole run. A run that
+  it stops while the model is enumerated or the existing cases are
+  measured ends with `ANALYSIS_INCOMPLETE` as before. A search that it
+  stops ends with the new stop reason `time-limit` and keeps the cases
+  chosen so far, like a search that runs out of work: `generate` writes
+  the matrix and exits 1. Those cases are the first cases of the full
+  result, and how many there are depends on the speed of the machine;
+  there are none when the time is over before the first choice is made,
+  and the result is written all the same. `suggest --run` reads its
+  runtime report under a time limit of its own before the search. The
+  suggestions schema accepts the new stop reason. Looking at the clock
+  changes no choice and no work count.

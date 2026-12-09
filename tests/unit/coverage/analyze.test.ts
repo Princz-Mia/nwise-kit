@@ -605,7 +605,8 @@ describe('analyzeMatrix limits', () => {
     );
     const reads = (strength: number): number => {
       let count = 0;
-      analyzeInputs(prepareInputs({ schemaVersion: 1, id: 'clock', strength, parameters }, []), {
+      const model = { schemaVersion: 1, id: 'clock', strength, parameters };
+      analyzeInputs(prepareInputs(model, [], { analysisTimeMs: 1e9 }), {
         now: () => {
           count++;
           return 0;
@@ -615,6 +616,34 @@ describe('analyzeMatrix limits', () => {
     };
     expect(reads(2)).toBeLessThan(40);
     expect(reads(11)).toBeGreaterThan(1000);
+  });
+
+  test('holds the measuring of the cases to the same time limit as the enumeration', () => {
+    // Ten switches at strength 3, and the first hundred configurations as cases.
+    const parameters = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [`p${String(i)}`, [0, 1]]),
+    );
+    const model = { schemaVersion: 1, id: 'measured', strength: 3, parameters };
+    const cases = Array.from({ length: 100 }, (_, row) => ({
+      id: `row-${String(row)}`,
+      values: Object.fromEntries(
+        Array.from({ length: 10 }, (_, p) => [`p${String(p)}`, (row >> (9 - p)) & 1]),
+      ),
+    }));
+    let reads = 0;
+    // The time stands still for a number of looks and has run out after them.
+    const lateAfter = (looks: number) => (): number => (++reads > looks ? 1e9 : 0);
+    analyzeInputs(prepareInputs(model, [], { analysisTimeMs: 50 }), { now: lateAfter(Infinity) });
+    const enumeration = reads;
+    reads = 0;
+    const error = rejection(() =>
+      analyzeInputs(prepareInputs(model, cases, { analysisTimeMs: 50 }), {
+        now: lateAfter(enumeration),
+      }),
+    );
+    expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(error.diagnostics[0]?.code).toBe('ANALYSIS_TIME_EXCEEDED');
+    expect(reads).toBe(enumeration + 1);
   });
 
   test('stops with an incomplete analysis when the time limit passes', () => {
@@ -629,7 +658,7 @@ describe('analyzeMatrix limits', () => {
     );
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
     expect(error.diagnostics[0]?.code).toBe('ANALYSIS_TIME_EXCEEDED');
-    expect(error.message).toBe('Enumeration did not finish within 50 ms');
+    expect(error.message).toBe('The run did not finish within 50 ms (analysisTimeMs)');
     expect(error.diagnostics[0]?.hint).toBe(
       'Reduce the model, or raise analysisTimeMs; null means no time limit.',
     );

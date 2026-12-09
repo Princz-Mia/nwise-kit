@@ -2,6 +2,7 @@ import type { Interaction, Metric } from '../coverage/coverage.js';
 import { CoverageSet } from '../coverage/coverage.js';
 import type { Inputs } from '../coverage/inputs.js';
 import { prepareInputs } from '../coverage/inputs.js';
+import { addAll } from '../coverage/measure.js';
 import { meetsThreshold, parseThreshold } from '../coverage/threshold.js';
 import type { Group, Universe } from '../coverage/universe.js';
 import { buildUniverse } from '../coverage/universe.js';
@@ -16,6 +17,8 @@ import { caseValues } from '../model/cases.js';
 import type { Limits } from '../model/limits.js';
 import type { DomainValue, Strength } from '../model/types.js';
 import { compareCodeUnits } from '../model/types.js';
+import type { RunOptions } from '../run.js';
+import { Clock, CLOCK_INTERVAL } from '../run.js';
 
 /**
  * Identifies the selection rule and how work is counted. Changing either
@@ -35,7 +38,12 @@ export type Basis = 'declared' | 'observed' | 'passed';
  */
 export type RecommendationKind = 'add-case' | 'rerun-existing';
 
-export type StopReason = 'target-reached' | 'case-budget' | 'work-budget';
+/**
+ * Why a search ended. At `time-limit` the recommendations are the first
+ * ones of the search without that limit, and how many there are depends
+ * on the speed of the machine.
+ */
+export type StopReason = 'target-reached' | 'case-budget' | 'work-budget' | 'time-limit';
 
 /** About how much of Node's heap one chosen case takes in a result, whatever the model. */
 const HEAP_BYTES_PER_CASE = 440;
@@ -117,9 +125,10 @@ export interface SuggestCasesOptions {
  * Recommends configurations to add to an existing matrix, greedily: each
  * step picks the valid configuration that covers the most interactions
  * still missing, breaking ties by canonical order of domain indices,
- * until the target, the case budget or the work budget is reached. The
- * result is deterministic but not guaranteed to be the smallest set.
- * Nothing is written and no test is run.
+ * until the target, the case budget, the work budget or the time limit
+ * is reached. The result is deterministic, except for where a time limit
+ * cuts it off, but not guaranteed to be the smallest set. Nothing is
+ * written and no test is run.
  */
 export function suggestCases(options: SuggestCasesOptions): SuggestionResult {
   return suggestForInputs(prepareInputs(options.model, options.cases, options.limits), options);
@@ -131,10 +140,17 @@ export type SearchOptions = Pick<
   'basis' | 'evidence' | 'targetCoverage' | 'maxNewCases'
 >;
 
-/** Recommends configurations for inputs that are already validated. */
+/**
+ * Recommends configurations for inputs that are already validated. One
+ * time limit runs over all of it. Enumerating the model and measuring the
+ * cases end with an error when it stops them. A search that it stops keeps
+ * the cases chosen so far, and there are none when the time is over
+ * before the first choice is made.
+ */
 export function suggestForInputs(
   { model, cases, limits }: Inputs,
   options: SearchOptions,
+  runOptions: RunOptions = {},
 ): SuggestionResult {
   const started = performance.now();
   const basis = options.basis ?? 'declared';
@@ -164,12 +180,12 @@ export function suggestForInputs(
   const hashes = { modelHash: modelHash(model), matrixHash: matrixHash(model, cases) };
   const run =
     basis === 'declared' ? undefined : runtimeBasis(basis, options.evidence, hashes, cases);
-  const universe = buildUniverse(model, limits, { keepConfigurations: true });
+  const clock = new Clock(limits.analysisTimeMs, runOptions);
+  const universe = buildUniverse(model, limits, { keepConfigurations: true, clock });
 
   const covered = new CoverageSet(universe);
-  for (const testCase of run?.counted ?? cases) {
-    covered.add(testCase.indices);
-  }
+  const rows = (run?.counted ?? cases).map((testCase) => testCase.indices);
+  addAll(covered, rows, universe.groups.length, clock);
   const baseline = covered.metric();
   const search = supplement(
     universe,
@@ -178,6 +194,7 @@ export function suggestForInputs(
     maxNewCases,
     // No work limit is a budget no amount of work reaches.
     limits.suggestionWork ?? Infinity,
+    clock,
   );
   const matches = casesByConfiguration(cases);
 
@@ -456,6 +473,11 @@ function candidateHeap(count: number): CandidateHeap {
  * interaction and costs one unit of work for each. If the work budget
  * cannot pay for the next score the search stops, and nothing is chosen
  * from bounds alone. `covered` is updated in place.
+ *
+ * The time limit is looked at before each choice and, within one, as
+ * often for the work done as while the model is enumerated. Once it has
+ * passed the search stops with the choices made so far, which may be
+ * none. Looking at the clock changes no choice and no work count.
  */
 export function supplement(
   universe: Universe,
@@ -463,6 +485,7 @@ export function supplement(
   targetThousandths: number,
   maxNewCases: number,
   workBudget: number,
+  clock: Clock,
 ): Search {
   const count = universe.validConfigurations;
   const store = universe.configurations;
@@ -486,6 +509,8 @@ export function supplement(
   const heap = candidateHeap(count);
   const picks: Selection[] = [];
   let work = 0;
+  // The work at which the clock is looked at next within one choice.
+  let nextLook = CLOCK_INTERVAL;
 
   for (;;) {
     if (meetsThreshold(covered.metric(), targetThousandths)) {
@@ -493,6 +518,9 @@ export function supplement(
     }
     if (picks.length >= maxNewCases) {
       return { picks, stopReason: 'case-budget', work };
+    }
+    if (clock.expired()) {
+      return { picks, stopReason: 'time-limit', work };
     }
     // The smallest key among the candidates scored since the last choice. Their
     // bounds are exact, so when that key is on top it needs no second score.
@@ -528,6 +556,12 @@ export function supplement(
       heap.replaceTop(lowered);
       if (lowered < exact) {
         exact = lowered;
+      }
+      if (clock.active && work >= nextLook) {
+        nextLook = work + CLOCK_INTERVAL;
+        if (clock.expired()) {
+          return { picks, stopReason: 'time-limit', work };
+        }
       }
     }
     if (bestGain === 0) {

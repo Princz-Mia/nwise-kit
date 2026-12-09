@@ -21,9 +21,13 @@ import { matrixHash, modelHash } from '../../src/model/canonical.js';
 import { validateCases } from '../../src/model/cases.js';
 import { DEFAULT_LIMITS } from '../../src/model/limits.js';
 import { validateModel } from '../../src/model/validate-model.js';
+import { Clock } from '../../src/run.js';
 import { suggestCases, supplement } from '../../src/suggestions/greedy.js';
 import { golden, switchRows, switches } from '../fixtures/models.js';
 import { testEntry } from './evidence/helpers.js';
+
+/** A clock without a time limit. */
+const idle = new Clock(null);
 
 const MIB = 2 ** 20;
 const HEAP_HINT = "Node's heap can be raised with NODE_OPTIONS=--max-old-space-size=<MiB>.";
@@ -493,25 +497,28 @@ describe('an analysis that does not fit in memory', () => {
     // A case of three parameters takes about 440 + 3 x 24 = 512 bytes: four fill half of 4,096.
     heapWith(4096);
     const error = rejection(() =>
-      supplement(universe, new CoverageSet(universe), 100_000, 5, 1000),
+      supplement(universe, new CoverageSet(universe), 100_000, 5, 1000, idle),
     );
     expect(error.message).toBe('Not enough memory for the chosen cases');
     expect(error.diagnostics).toMatchObject([
       { code: 'OUT_OF_MEMORY', hint: `Ask for fewer cases or lower the strength. ${HEAP_HINT}` },
     ]);
-    expect(supplement(universe, new CoverageSet(universe), 100_000, 4, 1000).picks).toHaveLength(4);
+    expect(
+      supplement(universe, new CoverageSet(universe), 100_000, 4, 1000, idle).picks,
+    ).toHaveLength(4);
   });
 
   test('counts no more chosen cases than there are missing interactions', () => {
     const universe = goldenUniverse();
     // Eleven interactions are missing, so a budget of a million cases is eleven at most.
     heapWith(2 * 11 * 512);
-    const search = supplement(universe, new CoverageSet(universe), 100_000, 1_000_000, 1000);
+    const search = supplement(universe, new CoverageSet(universe), 100_000, 1_000_000, 1000, idle);
     expect(search.stopReason).toBe('target-reached');
     heapWith(2 * 11 * 512 - 1);
     expect(
-      rejection(() => supplement(universe, new CoverageSet(universe), 100_000, 1_000_000, 1000))
-        .message,
+      rejection(() =>
+        supplement(universe, new CoverageSet(universe), 100_000, 1_000_000, 1000, idle),
+      ).message,
     ).toBe('Not enough memory for the chosen cases');
   });
 
@@ -523,12 +530,14 @@ describe('an analysis that does not fit in memory', () => {
     const narrow = goldenUniverse();
     // Ten cases of the wide model fill half of this heap. No work is allowed, so none is chosen.
     heapWith(2 * 10 * 848);
-    expect(supplement(wide, new CoverageSet(wide), 100_000, 10, 0).stopReason).toBe('work-budget');
-    expect(rejection(() => supplement(wide, new CoverageSet(wide), 100_000, 11, 0)).message).toBe(
-      'Not enough memory for the chosen cases',
+    expect(supplement(wide, new CoverageSet(wide), 100_000, 10, 0, idle).stopReason).toBe(
+      'work-budget',
     );
+    expect(
+      rejection(() => supplement(wide, new CoverageSet(wide), 100_000, 11, 0, idle)).message,
+    ).toBe('Not enough memory for the chosen cases');
     // The same heap has room for eleven cases of three parameters.
-    expect(supplement(narrow, new CoverageSet(narrow), 100_000, 11, 0).stopReason).toBe(
+    expect(supplement(narrow, new CoverageSet(narrow), 100_000, 11, 0, idle).stopReason).toBe(
       'work-budget',
     );
   });
@@ -552,7 +561,7 @@ describe('an analysis that does not fit in memory', () => {
     // 2^50 keys of 8 bytes are more than any typed array may hold.
     const universe = { ...goldenUniverse(), validConfigurations: 2 ** 50 };
     const error = rejection(() =>
-      supplement(universe, new CoverageSet(universe), 100_000, 5, 1000),
+      supplement(universe, new CoverageSet(universe), 100_000, 5, 1000, idle),
     );
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
     expect(error.message).toBe('Not enough memory for the order of the candidates');

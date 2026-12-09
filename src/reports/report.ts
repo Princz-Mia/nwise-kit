@@ -13,6 +13,7 @@ import type { CaseInput, MatrixInput } from '../model/cases.js';
 import { caseValues } from '../model/cases.js';
 import type { Limits } from '../model/limits.js';
 import type { DomainValue, ModelInput, Strength } from '../model/types.js';
+import type { RunOptions } from '../run.js';
 
 export const REPORT_SCHEMA_VERSION = 1;
 
@@ -74,10 +75,14 @@ export function createStaticReport(options: CreateStaticReportOptions): StaticRe
 }
 
 /** Packages the analysis of already validated inputs as a static report. */
-export function staticReportFor(inputs: Inputs, toolVersion: string): StaticReport {
+export function staticReportFor(
+  inputs: Inputs,
+  toolVersion: string,
+  run?: RunOptions,
+): StaticReport {
   const started = performance.now();
   const { model, cases } = inputs;
-  const analysis = analyzeInputs(inputs);
+  const analysis = analyzeInputs(inputs, run);
   const rows: CaseInput[] = cases.map((c) => ({ id: c.id, values: caseValues(model, c.indices) }));
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
@@ -170,10 +175,11 @@ export function runtimeReportFor(
   inputs: Inputs,
   evidence: unknown,
   toolVersion: string,
+  run?: RunOptions,
 ): RuntimeReport {
   const started = performance.now();
   const { model, cases } = inputs;
-  const analysis = analyzeRunInputs(inputs, evidence);
+  const analysis = analyzeRunInputs(inputs, evidence, run);
   const rows: CaseInput[] = cases.map((c) => ({ id: c.id, values: caseValues(model, c.indices) }));
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,

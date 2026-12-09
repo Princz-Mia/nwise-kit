@@ -181,9 +181,20 @@ example above it recommends `001`, `010` and `110`, adding 2, 2 and 1 pairs.
 The result is deterministic but not guaranteed to be the smallest possible
 set, since finding that is NP-hard. Projected coverage is hypothetical: it
 counts once you have added the cases, written their assertions and run
-them. A search that stops early, at `--max-new-cases` or at the work limit,
-still exits 0 and says why; add `--require-target` to make an unmet target
-exit 1.
+them. A search that stops early, at `--max-new-cases`, at the work limit
+or at the time limit, still exits 0 and says why; add `--require-target` to
+make an unmet target exit 1.
+
+The time limit, `analysisTimeMs`, is 30 seconds by default and covers a
+whole run: enumerating the model, measuring the cases you have and the
+search. A run that it stops while the model is enumerated or the cases
+are measured ends with exit code 3 and writes nothing. A search that it
+stops keeps the cases chosen so far and writes its result like any other
+search that stops early. Those are the first cases of the full result, but
+how many there are depends on how fast the machine is. That is the one
+place where two runs on the same input can differ. There may be none,
+when the time is over as the search begins or runs out before its first
+choice is made: the result is still written, and it adds no case.
 
 `generate` writes the test cases themselves: a matrix that covers every
 valid interaction of the model strength, ready for `analyze` or the
@@ -211,7 +222,9 @@ left out.
 After a test run, `--basis observed --run <runtime report>` or `--basis passed`
 starts from what the run actually counted. A useful configuration that is
 already in the matrix is then listed as `rerun-existing`, with its case id
-and how it ended in the run, instead of being added again.
+and how it ended in the run, instead of being added again. The report is
+read and checked first, with a time limit of its own, so such a run can
+take up to twice `analysisTimeMs` before it is stopped.
 
 `report` turns a static or runtime report into one self-contained HTML
 page that opens offline and makes no network requests:
@@ -449,10 +462,11 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   guarantee; the note on exit code 134 above says what it leaves open, and
   the library functions do not make it. Your size limits, which the model
   inside the report has to fit. And your `analysisTimeMs`, which stops the
-  enumeration of configurations. The matrix inside may have any number of
-  rows and the time limit does not cover measuring them, but a repeated
-  row is measured once, so that work grows with the distinct valid
-  configurations and not with the length of the file.
+  enumeration of configurations and the measuring of the rows of the
+  matrix inside. A repeated row is measured once, so that work grows with
+  the distinct valid configurations and not with the length of the file.
+  Checking the form of the file and listing the missing interactions are
+  not timed: the size of the file and `maxInteractions` bound them.
 - Values from your files are shown as data: escaped in HTML pages, which
   also block all network access, and with control characters neutralised
   in terminal output.

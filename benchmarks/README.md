@@ -53,9 +53,10 @@ against 256 MiB.
   needs.
 - Recommendation time is reported separately from analysis time. It is
   bounded by the work budget (20 million membership checks by default)
-  rather than by the clock. The search scores a configuration again only
-  while it could still be the best choice, so its time depends on how often
-  the best gain drops as well as on the size of the model; `suggest-10x3`
-  includes enumerating the model and reaches its target inside the budget.
+  and by the time limit of the run. The search scores a configuration
+  again only while it could still be the best choice, so its time depends
+  on how often the best gain drops as well as on the size of the model;
+  `suggest-10x3` includes enumerating the model and reaches its target
+  inside the budget.
 - These are measurements of synthetic models on one machine. They are not
   a promise for other hardware or for models of a different shape.

@@ -7,6 +7,7 @@ import type { Limits } from '../model/limits.js';
 import { limitsExceeded } from '../model/limits.js';
 import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
+import { Clock, CLOCK_INTERVAL } from '../run.js';
 import { BYTES_PER_CONFIGURATION, ConfigurationStore } from './configurations.js';
 
 /** About how much of Node's heap one parameter group takes with its tables. */
@@ -20,12 +21,6 @@ const BYTES_PER_CELL = 3;
 
 const TABLES = 'the interaction tables';
 const TABLES_HINT = 'Lower the strength, or reduce parameters or domain values.';
-
-/**
- * How much work passes between looks at the wall clock. One unit is a
- * constraint check of an assignment or an update of one parameter group.
- */
-const CLOCK_INTERVAL = 4096;
 
 /** The largest count that is exact. A count past it is given as Infinity. */
 const LARGEST_COUNT = Number.MAX_SAFE_INTEGER;
@@ -89,8 +84,11 @@ export interface Universe extends Level {
 }
 
 export interface UniverseOptions {
-  /** Millisecond clock; replaceable so tests can exercise the time limit. */
-  readonly now?: () => number;
+  /**
+   * The time limit of the operation this is a step of. Without one the
+   * enumeration has the time limit of `limits` to itself.
+   */
+  readonly clock?: Clock;
   /**
    * Keep every valid configuration, at 8 bytes each, for a search over
    * them. Measuring coverage does not need them, so the default is false.
@@ -137,10 +135,9 @@ export function buildUniverse(
   const tableBytes = demand.cells * BYTES_PER_CELL;
   requireMemory(tableBytes, TABLES, TABLES_HINT);
 
-  const now = options.now ?? (() => performance.now());
-  // Without a time limit the clock is not read at all.
-  const timeLimit = limits.analysisTimeMs;
-  const started = timeLimit === null ? 0 : now();
+  const clock = options.clock ?? new Clock(limits.analysisTimeMs);
+  // The time runs from here at the latest: a model refused above costs no look at the clock.
+  clock.check();
   const levelGroups = Array.from({ length: strength }, (_, i) => buildGroups(sizes, i + 1));
   const valid = allocate(TABLES, TABLES_HINT, () =>
     levelGroups.map((groups) => groups.map((g) => new Uint8Array(g.size))),
@@ -161,11 +158,9 @@ export function buildUniverse(
   const interactionsFit = demand.topCells <= limits.maxInteractions;
 
   for (let k = 0; k < total; k++) {
-    if (++work >= CLOCK_INTERVAL) {
+    if (clock.active && ++work >= CLOCK_INTERVAL) {
       work = 0;
-      if (timeLimit !== null && now() - started > timeLimit) {
-        throw timeExceeded(timeLimit);
-      }
+      clock.check();
     }
     if (satisfiesAll(constraints, x)) {
       if (++validCount > validLimit) {
@@ -204,9 +199,7 @@ export function buildUniverse(
     }
     advance(x, sizes);
   }
-  if (timeLimit !== null && now() - started > timeLimit) {
-    throw timeExceeded(timeLimit);
-  }
+  clock.check();
 
   if (validCount === 0) {
     throw new NwiseKitError('UNSATISFIABLE_MODEL', 'No configuration satisfies every constraint', [
@@ -511,16 +504,6 @@ function unreachableValues(model: Model, reachable: readonly Uint8Array[]): Diag
     });
   });
   return diagnostics;
-}
-
-/** The error of an enumeration that ran past its time limit. */
-function timeExceeded(limitMs: number): NwiseKitError {
-  return incomplete(
-    'ANALYSIS_TIME_EXCEEDED',
-    `Enumeration did not finish within ${String(limitMs)} ms`,
-    'Reduce the model, or raise analysisTimeMs; null means no time limit.',
-    { name: 'analysisTimeMs' },
-  );
 }
 
 /** The error of work that stopped part-way, with the limit that stopped it. */
