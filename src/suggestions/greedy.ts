@@ -562,6 +562,13 @@ export function supplement(
         if (clock.expired()) {
           return { picks, stopReason: 'time-limit', work };
         }
+        clock.report({
+          phase: 'search',
+          cases: picks.length,
+          covered: covered.covered,
+          total: universe.interactions,
+          work,
+        });
       }
     }
     if (bestGain === 0) {

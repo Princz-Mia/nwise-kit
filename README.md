@@ -253,6 +253,33 @@ pick, diagnostics, and, with `--suggestions`, the projected recommendations.
 Very long lists are cut short on the page with a notice; the exact counts
 and the JSON report stay complete.
 
+A run that takes long says on standard error how far it is: how much of
+the model is enumerated, how many rows are measured, or how many cases a
+search has chosen and what they cover. On a terminal that is one line,
+drawn over itself after about a second of analysis and removed at the
+end. Anywhere else, in a CI log for example, it is a plain line after ten
+seconds and one every thirty seconds from then on. `--no-progress` turns
+it off; standard output and the files written are the same either way.
+
+The line starts with the time the analysis has taken. Reading the input
+files is not part of that time, so with very large files the line comes
+later than its time says, and it stands still while the result is put
+together. Rows are counted once for each strength up to that of the
+model, which the line names, and again for each kind of coverage of a
+test run, so their count starts over several times; a row that repeats
+counts once. The line names no time left, because neither the number of
+valid configurations nor the number of cases a search will choose is
+known before the end.
+
+Ctrl+C stops a run at once, and nothing is written then: a search that is
+interrupted keeps none of the cases it had chosen, and the exit status is
+the one the system gives an interrupted program, not one from the table
+below. To keep the cases of a search that you may not want to wait for,
+give it `--max-new-cases` or `--limit analysisTimeMs=<milliseconds>`
+before it starts. It then stops by itself and writes the cases chosen so
+far, and a later run can go on from them with `--cases`, as described
+for `generate` above.
+
 | Exit code | Meaning                                                                                       |
 | --------- | --------------------------------------------------------------------------------------------- |
 | 0         | Success; any requested gate passed                                                            |
