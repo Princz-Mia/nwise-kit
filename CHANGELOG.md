@@ -111,14 +111,7 @@ it is released.
 - `analysisTimeMs` and `suggestionWork` accept `null`, which means no
   limit. Reports and suggestions files then record `null`, and the `work`
   of a suggestion result has `budget: null`. The defaults are unchanged.
-  No other limit may be `null`. `readReport` refuses a report recorded
-  with `null` unless its `maxLimits` has `null` for the same limit; no
-  number is high enough. The command line cannot pass one, so `check`,
-  `report` and `suggest --run` refuse such a report.
-- The `maxLimits` of `readReport` are checked like `limits`: an unknown
-  name or a value that is not a positive whole number is refused with
-  `INVALID_LIMITS` instead of being used as it is, and only
-  `analysisTimeMs` and `suggestionWork` may be `null`.
+  No other limit may be `null`.
 - `maxConstraintDepth` may be at most 500, because deeper constraint
   expressions overflow the call stack. JSON is read up to 1,024 levels of
   nesting instead of 512, so that a report whose model has a constraint
@@ -160,3 +153,38 @@ it is released.
   `ANALYSIS_TIME_EXCEEDED`) names the limit in the same `limit` field, and
   for the first two the hint and `needed` give a value that is always
   enough.
+- `readReport` recomputes a report under the limits of the reader: its
+  new `limits` option, or the defaults. The limits a report records say
+  how it was produced. They are returned as recorded and never applied, so
+  a report cannot ask for more work than the reader allows, and a report
+  made with raised limits that its model did not need, or without a time
+  limit, reads without any option. `maxLimits` and the diagnostic
+  `LIMIT_TOO_HIGH` are gone; passing `maxLimits` is refused with
+  `INVALID_ARGUMENTS` instead of being ignored, and so are options that
+  are not an object. A report whose model is over the limits it is read
+  with is refused like the model itself would be, with `LIMIT_EXCEEDED` or
+  `ANALYSIS_INCOMPLETE`, exit code 3 from `check`, `report` and
+  `suggest --run`, which read under the default limits.
+- When reading a report stops at a limit, the error also has a
+  `REPORT_LIMITS_HIGHER` diagnostic for each limit the report was produced
+  with that is higher than the reader's, with that value in the message.
+  It is a note and has no `limit` field: what a report records of itself
+  is not checked and may be far more than its model needs, so only the
+  counts the reader took say how far to raise a limit. The limits of a
+  search, `maxValidConfigurations` and `suggestionWork`, are left out,
+  because reading does not search. An error that no limit resolves, such
+  as running out of memory, gets none.
+- The limits in a report must be an object with every limit, each a value
+  that limit may have. Anything else is `INVALID_REPORT` with a path under
+  `/limits` and the hint to regenerate the report. `null` or a number
+  there used to end in a `TypeError`, and a report that lacked a limit was
+  read with the default for it. A report whose model has more parameters,
+  raw configurations or valid interactions than the limits it records
+  allow is `REPORT_INCONSISTENT` at that limit, because those limits could
+  not have produced it. When the read is refused before any work for such
+  a count, the report is rejected then, instead of after the reader has
+  raised a limit and recomputed it.
+- Limits that are not an object, such as `limits: null` or a number, are
+  refused with `INVALID_LIMITS` wherever limits are taken. `null` used to
+  end in a `TypeError`, and a number or an empty array was read as no
+  limits.

@@ -118,6 +118,31 @@ describe('resolveLimits', () => {
     }
   });
 
+  test.each([
+    [null, 'null'],
+    [5, 'a number'],
+    ['maxParameters', 'a string'],
+    [true, 'a boolean'],
+    [[], 'an array'],
+    [[{ maxParameters: 5 }], 'an array'],
+  ])('refuses %j as the limits instead of reading it as no limits', (overrides, was) => {
+    try {
+      resolveLimits(overrides as never);
+      expect.unreachable('limits that are not an object were accepted');
+    } catch (error) {
+      expect(error).toBeInstanceOf(NwiseKitError);
+      expect((error as NwiseKitError).code).toBe('INVALID_LIMITS');
+      expect((error as NwiseKitError).diagnostics).toEqual([
+        {
+          code: 'INVALID_TYPE',
+          severity: 'error',
+          message: `Limits must be an object, not ${was}`,
+          hint: 'Pass an object such as { maxRawConfigurations: 5000000 }, or leave the limits out for the defaults.',
+        },
+      ]);
+    }
+  });
+
   test('reports every bad limit at once', () => {
     expect(
       problems({ maxInteractions: null, maxConstraintDepth: 0, bogus: 1 }).map(([code]) => code),

@@ -3,8 +3,8 @@ import { NwiseKitError } from '../errors.js';
 import { sameJson } from '../model/canonical.js';
 import { prepareMatrix, prepareModel } from '../coverage/inputs.js';
 import type { Limits } from '../model/limits.js';
-import { resolveLimits } from '../model/limits.js';
-import { checkIdentifier, checkObject, Issues } from '../model/shape.js';
+import { LIMIT_NAMES, limitProblem, resolveLimits } from '../model/limits.js';
+import { checkIdentifier, checkObject, describe, isRecord, Issues } from '../model/shape.js';
 import type { Report } from './report.js';
 import { REPORT_SCHEMA_VERSION, runtimeReportFor, staticReportFor } from './report.js';
 
@@ -52,35 +52,51 @@ const DERIVED_KEYS = [
 const EMBEDDED_ERRORS: readonly ErrorCode[] = [
   'INVALID_MODEL',
   'INVALID_MATRIX',
-  'INVALID_LIMITS',
   'UNSUPPORTED_SCHEMA_VERSION',
   'UNSATISFIABLE_MODEL',
   'INVALID_EVIDENCE',
 ];
 
+/** The errors of a recomputation that stopped at a limit. */
+const LIMIT_STOPS: readonly ErrorCode[] = ['LIMIT_EXCEEDED', 'ANALYSIS_INCOMPLETE'];
+
+/** The limits a recomputation can stop at: it keeps no configurations and runs no search. */
+const READ_LIMITS = LIMIT_NAMES.filter(
+  (name) => name !== 'maxValidConfigurations' && name !== 'suggestionWork',
+);
+
+/** The limits a report has to fit as it records them, with the count each one bounds. */
+const FITTED = [
+  ['maxParameters', 'parameters'],
+  ['maxRawConfigurations', 'raw configurations'],
+  ['maxInteractions', 'valid interactions'],
+] as const;
+
+const REGENERATE = 'Regenerate the report with this version.';
+
+const UNCHECKED =
+  'This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.';
+
 export interface ReadReportOptions {
   /**
-   * The highest limits a report may ask to be recomputed with. A report
-   * carries its own limits, so without a ceiling a crafted file could
-   * make reading it arbitrarily expensive. Defaults to the default limits.
-   * The ceiling follows the rules of limits: null for analysisTimeMs or
-   * suggestionWork allows a report made without that limit, which no
-   * number does, and no other ceiling may be null.
+   * The limits the report is recomputed under; the defaults where none is
+   * given. The limits a report records say how it was produced and are
+   * never applied, so a report cannot ask for more work than these allow.
    */
-  readonly maxLimits?: Partial<Limits>;
+  readonly limits?: Partial<Limits>;
 }
 
 /**
  * Reads a static or runtime report produced earlier and checks it. Every
- * count is recomputed from the embedded model, matrix, limits and, for a
- * runtime report, evidence; any stored value that differs is rejected
- * rather than trusted, so editing a percentage or a count cannot make a
- * report pass. A valid structure or hash does not prove where the report
- * came from.
+ * count is recomputed from the embedded model, matrix and, for a runtime
+ * report, evidence, under the limits of the reader; any stored value that
+ * differs is rejected rather than trusted, so editing a percentage or a
+ * count cannot make a report pass. The limits of the report are returned
+ * as they were recorded. A valid structure or hash does not prove where
+ * the report came from.
  */
 export function readReport(input: unknown, options: ReadReportOptions = {}): Report {
-  // Checked like any limits, so a ceiling that is null or misspelt cannot switch itself off.
-  const maxLimits = resolveLimits(options.maxLimits ?? {});
+  const limits = readerLimits(options);
   const issues = new Issues();
   const runtime =
     typeof input === 'object' && input !== null && (input as { kind?: unknown }).kind === 'runtime';
@@ -115,11 +131,13 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
   if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) {
     issues.error('INVALID_TYPE', '/durationMs', 'durationMs must be a non-negative number');
   }
+  checkStoredLimits(issues, input['limits']);
   if (issues.count > 0) {
     throw invalid(issues.diagnostics);
   }
+  const stored = inOrder(input['limits'] as Limits);
 
-  const fresh = recompute(input, maxLimits);
+  const fresh = recompute(input, limits, stored);
   // Compared value by value: the lists can be too long to write out as text twice.
   const mismatches: Diagnostic[] = DERIVED_KEYS.filter(
     (key) => !sameJson(input[key], (fresh as unknown as Record<string, unknown>)[key]),
@@ -130,47 +148,176 @@ export function readReport(input: unknown, options: ReadReportOptions = {}): Rep
     path: `/${key}`,
     hint: 'Regenerate the report instead of editing it.',
   }));
-  if (mismatches.length > 0) {
-    throw invalid(mismatches);
+  const problems = [...mismatches, ...outgrown(fresh, stored)];
+  if (problems.length > 0) {
+    throw invalid(problems);
   }
-  return { ...fresh, durationMs: duration as number };
+  return { ...fresh, limits: stored, durationMs: duration as number };
 }
 
-function recompute(input: Record<string, unknown>, maxLimits: Limits): Report {
-  const limits = within('/limits', () => resolveLimits(input['limits'] as Partial<Limits>));
-  const tooHigh = (Object.keys(limits) as (keyof Limits)[]).filter((key) =>
-    isAbove(limits[key], maxLimits[key]),
-  );
-  if (tooHigh.length > 0) {
-    throw invalid(tooHigh.map((key) => aboveCeiling(key, limits[key], maxLimits[key])));
+/**
+ * The limits a caller reads under. Options that are not an object, and a
+ * cap on what a report may ask for, are refused, not ignored.
+ */
+function readerLimits(options: ReadReportOptions): Limits {
+  const given: unknown = options;
+  if (!isRecord(given)) {
+    throw new NwiseKitError(
+      'INVALID_ARGUMENTS',
+      `The options of readReport must be an object, not ${describe(given)}`,
+      [
+        {
+          code: 'INVALID_TYPE',
+          severity: 'error',
+          message: 'readReport takes the report and, optionally, an object of options',
+          hint: 'Pass { limits } to read under other limits, or leave the options out.',
+        },
+      ],
+    );
   }
-  const { model } = within('/model', () => prepareModel(input['model'], limits));
-  const cases = within('/matrix', () => prepareMatrix(model, input['matrix']));
-  const inputs = { model, cases, limits };
-  const toolVersion = input['toolVersion'] as string;
-  if (input['kind'] === 'runtime') {
-    return within('/evidence', () => runtimeReportFor(inputs, input['evidence'], toolVersion));
+  if ((options as { maxLimits?: unknown }).maxLimits !== undefined) {
+    throw new NwiseKitError(
+      'INVALID_ARGUMENTS',
+      'readReport takes "limits", the limits to recompute under; "maxLimits" is gone',
+      [
+        {
+          code: 'UNKNOWN_OPTION',
+          severity: 'error',
+          message: 'A report is recomputed under the limits of the reader, whatever it records',
+          hint: 'Pass the same values as "limits", or leave them out to read under the defaults.',
+        },
+      ],
+    );
   }
-  return within('/model', () => staticReportFor(inputs, toolVersion));
+  return resolveLimits(options.limits);
 }
 
-/** Whether a limit asks for more than a ceiling; null is no limit, which is above any number. */
-function isAbove(limit: number | null, ceiling: number | null): boolean {
-  return ceiling !== null && (limit === null || limit > ceiling);
+/**
+ * Checks the limits a report records: an object with every limit, each a
+ * value that limit may have. They say how the report was produced.
+ */
+function checkStoredLimits(issues: Issues, value: unknown): void {
+  const found = new Issues();
+  if (checkObject(found, value, '/limits', 'The record of limits', LIMIT_NAMES)) {
+    for (const name of LIMIT_NAMES.filter((key) => Object.hasOwn(value, key))) {
+      const problem = limitProblem(name, value[name]);
+      if (problem !== null) {
+        found.error('INVALID_LIMIT', `/limits/${name}`, problem);
+      }
+    }
+  }
+  // One at a time: a record can have more unknown keys than a call takes arguments.
+  for (const diagnostic of found.diagnostics) {
+    issues.diagnostics.push({ hint: REGENERATE, ...diagnostic });
+  }
 }
 
-/** The refusal of a stored limit above the reader's ceiling, with what would allow it. */
-function aboveCeiling(key: keyof Limits, asked: number | null, allowed: number | null): Diagnostic {
-  return {
-    code: 'LIMIT_TOO_HIGH',
-    severity: 'error',
-    message: `The report asks for ${key} ${asked === null ? 'without a limit' : String(asked)}; this reader allows ${String(allowed)}`,
-    path: `/limits/${key}`,
-    hint:
-      asked === null
-        ? `No number allows a report made without this limit. Read it with maxLimits { ${key}: null } only if you trust the report.`
-        : 'Recomputing would use more resources than allowed. Raise maxLimits when reading only if you trust the report.',
+/** Checked limits as an object of their own, in the order limits are written. */
+function inOrder(limits: Limits): Limits {
+  return Object.fromEntries(LIMIT_NAMES.map((name) => [name, limits[name]])) as unknown as Limits;
+}
+
+/** Recomputes a report from the inputs it embeds, under the limits of the reader. */
+function recompute(input: Record<string, unknown>, limits: Limits, stored: Limits): Report {
+  try {
+    const { model } = within('/model', () => prepareModel(input['model'], limits));
+    const cases = within('/matrix', () => prepareMatrix(model, input['matrix']));
+    const inputs = { model, cases, limits };
+    const toolVersion = input['toolVersion'] as string;
+    if (input['kind'] === 'runtime') {
+      return within('/evidence', () => runtimeReportFor(inputs, input['evidence'], toolVersion));
+    }
+    return within('/model', () => staticReportFor(inputs, toolVersion));
+  } catch (error) {
+    if (error instanceof NwiseKitError) {
+      const unfit = outgrownAtStop(error, stored);
+      throw unfit.length > 0 ? invalid(unfit) : withHigherLimits(error, stored, limits);
+    }
+    throw error;
+  }
+}
+
+/**
+ * A stop at a limit, with a diagnostic for each limit the report was
+ * produced under that is higher than the reader's. Those have no `limit`
+ * field: what a report records of itself is not a value known to be
+ * enough, and is not to be taken for one. An error that names no limit is
+ * one that no limit resolves, and stays as it is.
+ */
+function withHigherLimits(error: NwiseKitError, stored: Limits, limits: Limits): NwiseKitError {
+  if (!LIMIT_STOPS.includes(error.code) || !error.diagnostics.some((d) => d.limit !== undefined)) {
+    return error;
+  }
+  const higher = READ_LIMITS.flatMap((name) => higherLimit(name, stored[name], limits[name]));
+  return new NwiseKitError(error.code, error.message, [...error.diagnostics, ...higher]);
+}
+
+/** The note that a report records a higher limit than it is read under; null is no limit. */
+function higherLimit(
+  name: keyof Limits,
+  stored: number | null,
+  reader: number | null,
+): Diagnostic[] {
+  if (reader === null || (stored !== null && stored <= reader)) {
+    return [];
+  }
+  const produced =
+    stored === null ? `without a limit on ${name}` : `with ${name} ${String(stored)}`;
+  return [
+    {
+      code: 'REPORT_LIMITS_HIGHER',
+      severity: 'error',
+      message: `The report was produced ${produced}; it is being read with ${String(reader)}`,
+      path: `/limits/${name}`,
+      hint: UNCHECKED,
+    },
+  ];
+}
+
+/** The counts of a report that the limits it records would not have allowed. */
+function outgrown(fresh: Report, stored: Limits): Diagnostic[] {
+  const counts = {
+    maxParameters: Object.keys(fresh.model.parameters).length,
+    maxRawConfigurations: fresh.universe.rawConfigurations,
+    maxInteractions: fresh.universe.interactions,
   };
+  return FITTED.flatMap(([name, what]) => unfit(name, counts[name], what, stored));
+}
+
+/**
+ * The same for a read that was refused before the work: the counts such a
+ * refusal gives are exact, so one above the recorded limit shows, without
+ * recomputing, that the report was not produced under the limits it records.
+ */
+function outgrownAtStop(error: NwiseKitError, stored: Limits): Diagnostic[] {
+  if (error.code !== 'LIMIT_EXCEEDED') {
+    return [];
+  }
+  return FITTED.flatMap(([name, what]) => {
+    const count = error.diagnostics.find((d) => d.limit?.name === name)?.limit?.needed;
+    return count === undefined ? [] : unfit(name, count, what, stored);
+  });
+}
+
+/** The problem with a count of the model that the recorded limit on it does not allow. */
+function unfit(
+  name: (typeof FITTED)[number][0],
+  count: number,
+  what: string,
+  stored: Limits,
+): Diagnostic[] {
+  if (count <= stored[name]) {
+    return [];
+  }
+  return [
+    {
+      code: 'REPORT_INCONSISTENT',
+      severity: 'error',
+      message: `The report records ${name} ${String(stored[name])}, but its model has ${String(count)} ${what}`,
+      path: `/limits/${name}`,
+      hint: 'Regenerate the report instead of editing it.',
+    },
+  ];
 }
 
 /**

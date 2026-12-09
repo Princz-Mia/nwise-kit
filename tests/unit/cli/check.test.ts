@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import v8 from 'node:v8';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import { exampleDir, runCli } from './helpers.js';
 
 let dir: string;
@@ -105,6 +106,59 @@ describe('nwise-kit check', () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toContain(`INVALID_REPORT: ${report}:`);
     expect(result.stderr).toContain('REPORT_INCONSISTENT: /metrics');
+  });
+
+  test('exits 3, not 2, for a report whose model is over the limits it is read with', () => {
+    const parameters = Object.fromEntries(
+      Array.from({ length: 22 }, (_, i) => [`p${String(i)}`, [0]]),
+    );
+    const wide = createStaticReport({
+      model: { schemaVersion: 1, id: 'wide', strength: 2, parameters },
+      matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
+      limits: { maxParameters: 22 },
+      toolVersion: '9.9.9-test',
+    });
+    writeFileSync(report, formatReport(wide));
+    const result = runCli(
+      'check',
+      '--input',
+      report,
+      '--metric',
+      'declared',
+      '--min-coverage',
+      '0',
+    );
+    expect(result).toEqual({
+      code: 3,
+      stdout: '',
+      stderr:
+        `nwise-kit: LIMIT_EXCEEDED: ${report}: The model is larger than the limits allow\n` +
+        '  error TOO_MANY_PARAMETERS: /model/parameters: The model has 22 parameters; the limit is 20\n' +
+        '    hint: Raise maxParameters to at least 22, or remove parameters.\n' +
+        '  error REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 22; it is being read with 20\n' +
+        '    hint: This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.\n',
+    });
+  });
+
+  test('exits 2 for a report whose limits were recorded by another version', () => {
+    const stored = JSON.parse(readFileSync(report, 'utf8')) as { limits: Record<string, unknown> };
+    delete stored.limits['maxInteractionCells'];
+    writeFileSync(report, JSON.stringify(stored));
+    const result = runCli(
+      'check',
+      '--input',
+      report,
+      '--metric',
+      'declared',
+      '--min-coverage',
+      '0',
+    );
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      `nwise-kit: INVALID_REPORT: ${report}: The report has 1 error\n` +
+        '  error MISSING_KEY: /limits: The record of limits is missing "maxInteractionCells"\n' +
+        '    hint: Regenerate the report with this version.\n',
+    );
   });
 
   test('exits 2 for an unsupported report version', () => {
