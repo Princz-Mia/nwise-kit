@@ -397,6 +397,22 @@ describe('an analysis that does not fit in memory', () => {
     ]);
   });
 
+  test('counts every parameter group once the limit on them is raised', () => {
+    // Full strength over 18 parameters has 2^18 - 1 groups, twice the default limit.
+    const groups = 2 ** 18 - 1;
+    const parameters = Object.fromEntries(
+      Array.from({ length: 18 }, (_, i) => [`p${String(i)}`, [0]]),
+    );
+    const model = validateModel({ schemaVersion: 1, id: 'wide', strength: 18, parameters });
+    const limits = { ...DEFAULT_LIMITS, maxParameterGroups: groups };
+    // One byte short of twice what the groups take at about 1 KiB each.
+    heapWith(2 * groups * 1024 - 1);
+    const error = rejection(() => buildUniverse(model, limits));
+    expect(error.diagnostics[0]?.message).toBe(
+      "Not enough memory for the parameter groups: about 256 MiB of Node's heap are needed, more than half of its limit of 512 MiB; no partial result is reported",
+    );
+  });
+
   test('is refused before a list of missing interactions is built', () => {
     const universe = goldenUniverse();
     const covered = new CoverageSet(universe);

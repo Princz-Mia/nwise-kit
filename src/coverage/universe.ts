@@ -8,19 +8,6 @@ import { appendPointer } from '../model/pointer.js';
 import type { Model } from '../model/types.js';
 import { ConfigurationStore } from './configurations.js';
 
-/**
- * Upper bound on interaction cells (valid or not) held in memory across
- * all parameter groups, so the bitmaps can never grow without limit.
- */
-export const MAX_INTERACTION_CELLS = 1 << 26;
-
-/**
- * Upper bound on parameter groups across the strengths from 1 to the
- * model strength. Their number grows combinatorially with the strength,
- * and every valid configuration updates each of them.
- */
-export const MAX_PARAMETER_GROUPS = 1 << 17;
-
 /** About how much of Node's heap one parameter group takes with its tables. */
 const HEAP_BYTES_PER_GROUP = 1024;
 
@@ -127,12 +114,14 @@ export function buildUniverse(
     );
   }
 
-  const expectedGroups = countGroups(n, strength, MAX_PARAMETER_GROUPS);
-  if (expectedGroups > MAX_PARAMETER_GROUPS) {
+  // The number of groups grows combinatorially with the strength, and every
+  // valid configuration updates each of them.
+  const expectedGroups = countGroups(n, strength, limits.maxParameterGroups);
+  if (expectedGroups > limits.maxParameterGroups) {
     throw incomplete(
       'PARAMETER_GROUPS_EXCEEDED',
-      `Strength ${String(strength)} over ${String(n)} parameters needs more than ${String(MAX_PARAMETER_GROUPS)} parameter groups`,
-      'Lower the strength or remove parameters.',
+      `Strength ${String(strength)} over ${String(n)} parameters needs more than ${String(limits.maxParameterGroups)} parameter groups`,
+      'Lower the strength or remove parameters, or raise maxParameterGroups.',
     );
   }
   requireHeap(
@@ -143,11 +132,12 @@ export function buildUniverse(
   const levelGroups = Array.from({ length: strength }, (_, i) => buildGroups(sizes, i + 1));
   const groupCount = levelGroups.reduce((sum, groups) => sum + groups.length, 0);
   const cells = levelGroups.flat().reduce((sum, g) => sum + g.size, 0);
-  if (cells > MAX_INTERACTION_CELLS) {
+  // Each cell, valid or not, takes memory, so the tables cannot grow unnoticed.
+  if (cells > limits.maxInteractionCells) {
     throw incomplete(
       'INTERACTION_CELLS_EXCEEDED',
-      `The parameter groups have ${String(cells)} value combinations; at most ${String(MAX_INTERACTION_CELLS)} fit in memory`,
-      TABLES_HINT,
+      `The parameter groups have ${String(cells)} value combinations; the limit is ${String(limits.maxInteractionCells)}`,
+      'Lower the strength, reduce parameters or domain values, or raise maxInteractionCells.',
     );
   }
   const tableBytes = cells * BYTES_PER_CELL;

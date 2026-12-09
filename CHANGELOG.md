@@ -103,3 +103,8 @@ it is released.
   The count is an estimate.
 - Repeated rows no longer multiply the work of measuring coverage: each
   distinct configuration is measured once, however many rows repeat it.
+- The two fixed bounds on the size of an analysis are limits like the
+  others, so `limits` can raise them: `maxParameterGroups`, 131,072 by
+  default, and `maxInteractionCells`, 67,108,864 by default. Reports and
+  suggestions files record them with the other limits, and the schemas
+  require them.

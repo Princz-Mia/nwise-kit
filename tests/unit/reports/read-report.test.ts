@@ -194,6 +194,16 @@ describe('readReport', () => {
     expect(readReport(text, { maxLimits: allowed }).limits.maxRawConfigurations).toBe(5_000_000);
   });
 
+  test('refuses a report that asks for more parameter groups or cells than the reader', () => {
+    const edited = stored();
+    edited.limits.maxParameterGroups = 2 ** 17 + 1;
+    edited.limits.maxInteractionCells = 2 ** 26 + 1;
+    expect(issues(edited)).toEqual([
+      ['LIMIT_TOO_HIGH', '/limits/maxParameterGroups'],
+      ['LIMIT_TOO_HIGH', '/limits/maxInteractionCells'],
+    ]);
+  });
+
   test('stops as incomplete when the embedded limits are too low to recompute', () => {
     const edited = stored();
     edited.limits.maxValidConfigurations = 2;
