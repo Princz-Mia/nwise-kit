@@ -111,12 +111,12 @@ describe('nwise-kit check', () => {
 
   test('exits 3, not 2, for a report whose model is over the limits it is read with', () => {
     const parameters = Object.fromEntries(
-      Array.from({ length: 22 }, (_, i) => [`p${String(i)}`, [0]]),
+      Array.from({ length: 66 }, (_, i) => [`p${String(i)}`, [0]]),
     );
     const wide = createStaticReport({
       model: { schemaVersion: 1, id: 'wide', strength: 2, parameters },
       matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
-      limits: { maxParameters: 22 },
+      limits: { maxParameters: 66 },
       toolVersion: '9.9.9-test',
     });
     writeFileSync(report, formatReport(wide));
@@ -126,13 +126,13 @@ describe('nwise-kit check', () => {
       stdout: '',
       stderr:
         `nwise-kit: LIMIT_EXCEEDED: ${report}: The model is larger than the limits allow\n` +
-        '  error TOO_MANY_PARAMETERS: /model/parameters: The model has 22 parameters; the limit is 20\n' +
-        '    hint: Raise maxParameters to at least 22, or remove parameters.\n' +
-        '  note REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 22; it is being read with 20\n' +
+        '  error TOO_MANY_PARAMETERS: /model/parameters: The model has 66 parameters; the limit is 64\n' +
+        '    hint: Raise maxParameters to at least 66, or remove parameters.\n' +
+        '  note REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 66; it is being read with 64\n' +
         '    hint: This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.\n' +
-        'Raise with: --limit maxParameters=22\n',
+        'Raise with: --limit maxParameters=66\n',
     });
-    expect(runCli(...check, '--limit', 'maxParameters=22').code).toBe(0);
+    expect(runCli(...check, '--limit', 'maxParameters=66').code).toBe(0);
 
     // Whatever a report records of its limits, the options to paste come from the counts taken.
     const huge = Object.fromEntries(LIMIT_NAMES.map((name) => [name, Number.MAX_SAFE_INTEGER]));
@@ -141,7 +141,7 @@ describe('nwise-kit check', () => {
     const lines = runCli(...check).stderr.split('\n');
     const notes = lines.filter((line) => line.startsWith('  note REPORT_LIMITS_HIGHER: /limits/'));
     expect(notes).toHaveLength(7);
-    expect(lines.slice(-2)).toEqual(['Raise with: --limit maxParameters=22', '']);
+    expect(lines.slice(-2)).toEqual(['Raise with: --limit maxParameters=66', '']);
     // The read stopped at a size, so nothing is said of the time the report had.
     expect(lines.filter((line) => line.includes('analysisTimeMs'))).toEqual([]);
   });

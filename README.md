@@ -9,7 +9,8 @@ interactions, and recommends extra configurations to close the gaps.
 
 > **Status:** under development. Nothing has been published to npm yet.
 > From a checkout of this repository, every command (`analyze`, `check`,
-> `suggest`, `report`), the library and the Vitest integration work today.
+> `suggest`, `generate`, `report`), the library and the Vitest integration
+> work today.
 > The npm release is being prepared.
 
 ## The problem
@@ -181,21 +182,23 @@ example above it recommends `001`, `010` and `110`, adding 2, 2 and 1 pairs.
 The result is deterministic but not guaranteed to be the smallest possible
 set, since finding that is NP-hard. Projected coverage is hypothetical: it
 counts once you have added the cases, written their assertions and run
-them. A search that stops early, at `--max-new-cases`, at the work limit
-or at the time limit, still exits 0 and says why; add `--require-target` to
-make an unmet target exit 1.
+them. A search that stops early, at `--max-new-cases` or at a limit you
+set on its work or its time, still exits 0 and says why; add
+`--require-target` to make an unmet target exit 1.
 
-The time limit, `analysisTimeMs`, is 30 seconds by default and covers a
-whole run: enumerating the model, measuring the cases you have and the
-search. `--limit analysisTimeMs=none` removes it; [Limits](#limits) has
-the others. A run that it stops while the model is enumerated or the cases
-are measured ends with exit code 3 and writes nothing. A search that it
-stops keeps the cases chosen so far and writes its result like any other
-search that stops early. Those are the first cases of the full result, but
-how many there are depends on how fast the machine is. That is the one
-place where two runs on the same input can differ. There may be none,
-when the time is over as the search begins or runs out before its first
-choice is made: the result is still written, and it adds no case.
+No run has a time limit unless you give it one: it takes as long as it
+needs, and says how far it is on the way.
+`--limit analysisTimeMs=<milliseconds>` sets one, and [Limits](#limits)
+has the others. The time limit covers a whole run: enumerating the model,
+measuring the cases you have and the search. A run that it stops while
+the model is enumerated or the cases are measured ends with exit code 3
+and writes nothing. A search that it stops keeps the cases chosen so far
+and writes its result like any other search that stops early. Those are
+the first cases of the full result, but how many there are depends on how
+fast the machine is. That is the one place where two runs on the same
+input can differ. There may be none, when the time is over as the search
+begins or runs out before its first choice is made: the result is still
+written, and it adds no case.
 
 `generate` writes the test cases themselves: a matrix that covers every
 valid interaction of the model strength, ready for `analyze` or the
@@ -219,14 +222,14 @@ it wrote falls short of `--target`. It then says what stopped it.
 After `--max-new-cases`, go on from the matrix by passing it as `--cases`
 and naming another `--out` file, since an input is never written over,
 with the `--limit` options of the first run: the cases added are the ones
-that run would have chosen next. After a limit, `suggestionWork` or
-`analysisTimeMs`, it prints the option that raises it, and that is what to
-change. Going on from the matrix under the same limit may add nothing: a
-run that starts from cases usually has to score every valid configuration
-before its first choice, while the first choices of a run from scratch
-cost far less. Once the limit is high enough, a run from scratch and a
-run from the matrix end with the same cases. A matrix to which no case
-was added says so.
+that run would have chosen next. After a limit that you set,
+`suggestionWork` or `analysisTimeMs`, it prints the option that raises it,
+and that is what to change. Going on from the matrix under the same limit
+may add nothing: a run that starts from cases usually has to score every
+valid configuration before its first choice, while the first choices of a
+run from scratch cost far less. Once the limit is high enough, a run from
+scratch and a run from the matrix end with the same cases. A matrix to
+which no case was added says so.
 
 `suggest` can write the same matrix next to its recommendations with
 `--matrix-out <file>`, and builds a suite from scratch when `--cases` is
@@ -236,8 +239,9 @@ After a test run, `--basis observed --run <runtime report>` or `--basis passed`
 starts from what the run actually counted. A useful configuration that is
 already in the matrix is then listed as `rerun-existing`, with its case id
 and how it ended in the run, instead of being added again. The report is
-read and checked first, with a time limit of its own, so such a run can
-take up to twice `analysisTimeMs` before it is stopped.
+read and checked first, with a time limit of its own, so with
+`analysisTimeMs` set such a run can take up to twice that time before it
+is stopped.
 
 `report` turns a static or runtime report into one self-contained HTML
 page that opens offline and makes no network requests:
@@ -289,48 +293,109 @@ for `generate` above.
 
 ### Limits
 
-Every run is held to limits, so that a model too large to analyse exactly
-is refused with an error that says so, instead of running out of time or
-memory. `nwise-kit --help` lists them too:
+By default no run has a limit on its time and no search one on its work:
+neither stops before it is done. The size of a model is held to limits.
+They bound the memory of a run, and a model larger than they allow is
+refused with an error that says so. They do not make a run short: its
+time grows with the raw configurations times the parameter groups, and a
+model within the limits can take hours, or days at a higher strength.
+`nwise-kit --help` lists the limits too:
 
-| Limit                    | Default  | What it bounds                                                    |
-| ------------------------ | -------- | ----------------------------------------------------------------- |
-| `maxParameters`          | 20       | Parameters in the model                                           |
-| `maxConstraintDepth`     | 32       | Nesting of one constraint (at most 500)                           |
-| `maxConstraintNodes`     | 10000    | Expressions in all constraints together                           |
-| `maxRawConfigurations`   | 1000000  | Value combinations before constraints; decides the time           |
-| `maxValidConfigurations` | 100000   | Valid configurations a search may keep; decides its memory        |
-| `maxParameterGroups`     | 131072   | Parameter sets of sizes 1 to the strength                         |
-| `maxInteractionCells`    | 67108864 | Value combinations of those sets, valid or not                    |
-| `maxInteractions`        | 500000   | Valid interactions at the model strength; decides the report size |
-| `analysisTimeMs`         | 30000    | Milliseconds for a whole run; none for no time limit              |
-| `suggestionWork`         | 20000000 | Checks made while choosing cases; none for no limit               |
+| Limit                    | Default    | What it bounds                                                    |
+| ------------------------ | ---------- | ----------------------------------------------------------------- |
+| `maxParameters`          | 64         | Parameters in the model                                           |
+| `maxConstraintDepth`     | 32         | Nesting of one constraint (at most 500)                           |
+| `maxConstraintNodes`     | 10000      | Expressions in all constraints together                           |
+| `maxRawConfigurations`   | 1000000000 | Value combinations before constraints; decides the time           |
+| `maxValidConfigurations` | 20000000   | Valid configurations a search may keep; decides its memory        |
+| `maxParameterGroups`     | 131072     | Parameter sets of sizes 1 to the strength                         |
+| `maxInteractionCells`    | 67108864   | Value combinations of those sets, valid or not                    |
+| `maxInteractions`        | 500000     | Valid interactions at the model strength; decides the report size |
+| `analysisTimeMs`         | none       | Milliseconds for a whole run; none for no time limit              |
+| `suggestionWork`         | none       | Checks made while choosing cases; none for no limit               |
 
 Every command takes `--limit <name>=<value>`, once for each limit you want
 to change. The value is a positive whole number, or `none` for the two
-limits that can be switched off. Twelve three-valued parameters, for
-example, have 531,441 valid configurations, more than a search keeps by
-default, and choosing their cases takes more work than the default allows:
+limits that can be switched off, as they are by default. Sixteen
+three-valued parameters, for example, have 43,046,721 valid
+configurations, more than a search keeps by default. This raises that
+limit and sets a time limit of ten minutes, at which the search stops
+and the cases chosen by then are written:
 
 ```bash
-node dist/cli/index.js generate --model model.json --out cases.json --limit maxValidConfigurations=531441 --limit suggestionWork=none
+node dist/cli/index.js generate --model model.json --out cases.json --limit maxValidConfigurations=43046721 --limit analysisTimeMs=600000
 ```
 
 A run that stops at a limit ends its error with the options that raise it,
 ready to add to the command:
 
 ```
-Raise with: --limit maxRawConfigurations=1594323
+Raise with: --limit maxValidConfigurations=43046721
 ```
 
 The value is the smallest that is enough where the need was counted, and
 one that is always enough where it can only be bounded. Where neither is
-known the line has `<n>` in its place, or `<n|none>` for the time limit,
-which can also be switched off. An error that no limit resolves, such as
-running out of memory, has no such line.
+known the line has `<n>` in its place, or `<n|none>` for the limits on
+time and work, which can also be switched off. An error that no limit
+resolves, such as running out of memory, has no such line.
+
+The line says what the limits need, not what the machine can hold. A
+search keeps every valid configuration at 16 bytes, so one over
+2,147,483,648 of them takes 32 GiB. Started with the limits raised that
+far, a search of a model without constraints is refused at once when
+that is more than four fifths of the machine's memory. With constraints
+the number is not known beforehand, and the run stops for lack of memory
+only when the configurations it has kept no longer fit.
+
+The raw configurations stop a model long before the number of its
+parameters does. Thirty two-valued parameters already have 1,073,741,824,
+more than the default `maxRawConfigurations`, and 53 have more than can
+be counted exactly, which no limit allows. Only a model in which many
+parameters have a single value comes near 64 parameters or needs
+`maxParameters` raised.
 
 In the library the same names are the keys of the `limits` option, where
 no limit is `null`.
+
+What the default sizes allow, for models without constraints at strength
+2 on the reference machine of [benchmarks/](benchmarks/), each command
+run once with no `--limit` option:
+
+| Model                     | Configurations | `analyze` | `generate` | Peak memory of `generate` |
+| ------------------------- | -------------: | --------: | ---------: | ------------------------: |
+| 13 parameters of 3 values |      1,594,323 |     1.1 s |      2.6 s |                    83 MiB |
+| 14 parameters of 3 values |      4,782,969 |     3.5 s |       10 s |                   131 MiB |
+| 15 parameters of 3 values |     14,348,907 |      14 s |       42 s |                   278 MiB |
+| 24 parameters of 2 values |     16,777,216 |      35 s |      110 s |                   316 MiB |
+| 16 parameters of 3 values |     43,046,721 |      44 s |    refused |                           |
+
+The last search is over `maxValidConfigurations`; with that limit raised
+to 43046721 it took 98 s and 713 MiB. `analyze` visits every raw
+configuration and keeps none, so its memory stayed below 60 MiB in each
+of these runs, and its time grows with the configurations and the
+parameter groups: at the half a million to a million and a half
+configurations a second seen here, a model near the default
+`maxRawConfigurations` of a billion takes tens of minutes. A search also
+keeps every valid configuration, at 16 bytes each: about 320 MB at the
+default `maxValidConfigurations` of 20 million, and as much again for
+every 20 million above it. The tables that `maxInteractionCells` bounds
+take about 3 bytes a combination, 200 MB at the default.
+
+A higher strength has far more parameter groups, and the time grows with
+them. Twenty two-valued parameters at strength 4, which are 1,048,576
+configurations in 6,195 groups, took 55 s to analyse. Twenty-nine of
+them, 536,870,912 configurations in 27,840 groups, are within every
+default limit and would take about a day and a half at that rate; that
+figure is calculated and was not run. Nothing stops such a run by
+default, so set `analysisTimeMs` where a run must not take that long.
+
+No limit makes a larger model quick. Fifteen four-valued parameters
+(1,073,741,824 configurations), twenty three-valued ones (3,486,784,401)
+or ten ten-valued ones (10,000,000,000) are over the default
+`maxRawConfigurations`, and with it raised every one of those
+configurations is still visited, which takes from tens of minutes to
+hours at strength 2. Constraints lower the number of valid
+configurations, not the number that is visited.
 
 A model that is well formed but larger than the limits allow is exit code
 3 and not 2, with the error `LIMIT_EXCEEDED`. Too many parameters, and
@@ -463,7 +528,7 @@ The reporter analyses each matrix when the test run ends, under the same
 with `null` where the command line says `none`:
 
 ```ts
-new NwiseKitReporter({ limits: { maxParameters: 30, analysisTimeMs: 600_000 } });
+new NwiseKitReporter({ limits: { maxInteractions: 700_000, analysisTimeMs: 600_000 } });
 ```
 
 That is the one place to set limits for a test run: `createMatrixSuite`
@@ -483,11 +548,8 @@ after; the time on the line is that of the matrix under way.
 
 `check` and `report` redo the analysis of a report under their own
 limits. If a model needed a limit raised in the reporter, give them the
-same value with `--limit`. The same goes for time: the reporter allows
-five minutes where the command line allows 30 seconds, so a report whose
-analysis took longer than that needs
-`--limit analysisTimeMs=<milliseconds>` or `--limit analysisTimeMs=none`
-to be read.
+same value with `--limit`. Time needs no option: the command line has no
+time limit unless you set one.
 
 ## Compatibility
 
@@ -551,7 +613,9 @@ declarations.
 
 Analysis is exact, so its cost grows with the size of the model. On the
 reference machine, ten three-valued parameters with 1,000 rows take about
-31 ms at strength two, 84 ms at strength three and 194 ms at strength four. The method, all
+27 ms at strength two, 83 ms at strength three and 187 ms at strength
+four, and a pairwise suite for thirteen three-valued parameters, which
+have 1,594,323 configurations, is generated in 2.3 s. The method, all
 scenarios and the measured numbers are in [benchmarks/](benchmarks/);
 `npm run bench` reruns them on your machine.
 
@@ -563,8 +627,8 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   outputs you name: atomically, never over an input, and over an existing
   file only with `--force`.
 - Input is treated as untrusted. Models, matrices and reports are validated
-  strictly, analysis is bounded by explicit limits, and reading a report
-  recomputes its counts instead of trusting them.
+  strictly, the size of an analysis is bounded by explicit limits, and
+  reading a report recomputes its counts instead of trusting them.
 - A report cannot raise limits. Reading recomputes it under the limits you
   read it with: the defaults and your `--limit` options on the command
   line, and the `limits` option of `readReport` in the library. The limits a report records only say how
@@ -580,12 +644,17 @@ scenarios and the measured numbers are in [benchmarks/](benchmarks/);
   as more than a third of Node's heap. That count is an estimate and not a
   guarantee; the note on exit code 134 above says what it leaves open, and
   the library functions do not make it. Your size limits, which the model
-  inside the report has to fit. And your `analysisTimeMs`, which stops the
-  enumeration of configurations and the measuring of the rows of the
-  matrix inside. A repeated row is measured once, so that work grows with
-  the distinct valid configurations and not with the length of the file.
-  Checking the form of the file and listing the missing interactions are
-  not timed: the size of the file and `maxInteractions` bound them.
+  inside the report has to fit. And `analysisTimeMs`, once you set it:
+  it stops the enumeration of configurations and the measuring of the
+  rows of the matrix inside. There is no time limit by default, and a
+  model that fits the default size limits can still take days to
+  enumerate, so set one when you read a report you do not trust: add
+  `--limit analysisTimeMs=60000` to `check` or `report`, or pass
+  `limits: { analysisTimeMs: 60000 }` to `readReport`. A repeated
+  row is measured once, so that work grows with the distinct valid
+  configurations and not with the length of the file. Checking the form
+  of the file and listing the missing interactions are not timed: the
+  size of the file and `maxInteractions` bound them.
 - Values from your files are shown as data: escaped in HTML pages, which
   also block all network access, and with control characters neutralised
   in terminal output.

@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -109,5 +110,29 @@ describe('nwise-kit on a machine too small for the model', () => {
       /^ {2}error OUT_OF_MEMORY: Not enough memory for the interaction tables: about .*; no partial result is reported$/,
     );
     expect(lines[2]).toBe('    hint: Lower the strength, or reduce parameters or domain values.');
+  });
+
+  test('refuses at once a search that the raised limits allow and the memory does not', () => {
+    const dir = exampleDir('golden', ['model.json']);
+    const model = join(dir, 'model.json');
+    const names = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    const parameters = Object.fromEntries(names.map((name) => [name, [0, 1]]));
+    writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'wide', strength: 2, parameters }));
+    const generate = (...limits: string[]) =>
+      runCli('generate', '--model', model, '--out', join(dir, 'out.json'), ...limits);
+    const raise = generate().stderr.split('\n').at(-2) ?? '';
+    expect(raise).toBe(
+      'Raise with: --limit maxRawConfigurations=2147483648 --limit maxValidConfigurations=2147483648',
+    );
+    vi.spyOn(os, 'totalmem').mockReturnValue(8 * 2 ** 30);
+    vi.spyOn(process, 'constrainedMemory').mockReturnValue(0);
+    // The time limit only ends a run that did start; a refusal before it never looks at the clock.
+    const result = generate(...raise.split(' ').slice(2), '--limit', 'analysisTimeMs=2000');
+    expect(result.code).toBe(3);
+    expect(result.stderr).toBe(
+      `nwise-kit: ANALYSIS_INCOMPLETE: ${model}: Not enough memory for the valid configurations\n` +
+        '  error OUT_OF_MEMORY: Not enough memory for the valid configurations: about 32769 MiB are needed, more than four fifths of the 8192 MiB this machine has; no partial result is reported\n' +
+        '    hint: Reduce the model or lower maxValidConfigurations.\n',
+    );
   });
 });

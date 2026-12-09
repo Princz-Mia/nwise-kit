@@ -298,7 +298,7 @@ describe('analyzeMatrix limits', () => {
       analyzeMatrix({
         model: uniform(13, 3, 2),
         cases: [],
-        limits: { maxParameterGroups: 90, maxInteractions: 701 },
+        limits: { maxRawConfigurations: 1_000_000, maxParameterGroups: 90, maxInteractions: 701 },
       }),
     );
     expect(error.code).toBe('LIMIT_EXCEEDED');
@@ -497,7 +497,8 @@ describe('analyzeMatrix limits', () => {
 
   test('refuses a search up front when a model without constraints has too many configurations', () => {
     // Without constraints all 3^12 configurations are valid, which needs no enumeration to know.
-    const error = rejection(() => suggestCases({ model: uniform(12, 3, 2), cases: [] }));
+    const limits = { maxValidConfigurations: 100_000 };
+    const error = rejection(() => suggestCases({ model: uniform(12, 3, 2), cases: [], limits }));
     expect(error.code).toBe('LIMIT_EXCEEDED');
     expect(error.diagnostics).toEqual([
       {
@@ -509,7 +510,7 @@ describe('analyzeMatrix limits', () => {
         limit: { name: 'maxValidConfigurations', needed: 531_441 },
       },
     ]);
-    expect(analyzeMatrix({ model: uniform(12, 3, 2), cases: [] }).universe).toEqual({
+    expect(analyzeMatrix({ model: uniform(12, 3, 2), cases: [], limits }).universe).toEqual({
       rawConfigurations: 531_441,
       validConfigurations: 531_441,
       interactions: 594,
@@ -665,7 +666,7 @@ describe('analyzeMatrix limits', () => {
     expect(error.diagnostics[0]?.limit).toEqual({ name: 'analysisTimeMs' });
   });
 
-  test('runs to the end, without reading the clock, when there is no time limit', () => {
+  test('runs to the end, without reading the clock, with no time limit, as by default', () => {
     // Ten three-valued parameters: enough work for many looks at a clock that has run out.
     const parameters = Object.fromEntries(
       Array.from({ length: 10 }, (_, i) => [`p${String(i)}`, [0, 1, 2]]),
@@ -676,14 +677,13 @@ describe('analyzeMatrix limits', () => {
       reads++;
       return reads * 1e9;
     };
-    expect(
-      rejection(() => analyzeInputs(prepareInputs(model, []), { now: late })).diagnostics[0]?.code,
-    ).toBe('ANALYSIS_TIME_EXCEEDED');
+    const timed = prepareInputs(model, [], { analysisTimeMs: 30_000 });
+    expect(rejection(() => analyzeInputs(timed, { now: late })).diagnostics[0]?.code).toBe(
+      'ANALYSIS_TIME_EXCEEDED',
+    );
     expect(reads).toBe(2);
     reads = 0;
-    const analysis = analyzeInputs(prepareInputs(model, [], { analysisTimeMs: null }), {
-      now: late,
-    });
+    const analysis = analyzeInputs(prepareInputs(model, []), { now: late });
     expect(analysis.universe).toEqual({
       rawConfigurations: 59_049,
       validConfigurations: 59_049,

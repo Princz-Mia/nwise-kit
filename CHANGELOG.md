@@ -65,7 +65,7 @@ it is released.
   the time limit. Limits that are not valid are refused when the reporter
   is made. When a limit stops the analysis of a matrix, the message ends
   with the reporter option that raises it, such as
-  `Raise with: new NwiseKitReporter({ limits: { maxParameters: 22 } })`,
+  `Raise with: new NwiseKitReporter({ limits: { maxInteractions: 700000 } })`,
   and a model over a limit in a test file fails with the same text. An
   analysis that takes longer than ten seconds writes a line that says how
   far it is, and another every thirty seconds.
@@ -75,23 +75,22 @@ it is released.
 
 - Measuring coverage no longer keeps the valid configurations in memory,
   and a search keeps each as one number instead of one per parameter. The
-  saving grows with the model, so it shows mainly once `limits` are raised
-  past their defaults: a model with 14 three-valued parameters, which the
-  defaults refuse, is then analysed in about 50 MB instead of 1.3 GB, and
-  models whose parameters times valid configurations reach 134 million no
-  longer fail with `Invalid array length`.
+  saving grows with the model: one with 14 three-valued parameters is
+  analysed in about 50 MB instead of 1.3 GB, and models whose parameters
+  times valid configurations reach 134 million no longer fail with
+  `Invalid array length`.
 - The recommendation search behind `suggest`, `generate` and `suggestCases`
   chooses the same cases with far less work. It scores a configuration
   again only while its last known gain could still be the best, and only
   against the parameter groups that still miss an interaction. Work counts
   the checks actually made, so the same `suggestionWork` budget reaches
   further: for ten three-valued parameters `generate` now reaches full
-  pairwise coverage with 15 cases under the default work budget (3.7
-  million checks), where the search used to stop at 68.89% after 20
-  million. `suggest` and `suggestCases` do the same once their case budget,
-  10 by default, allows 15 cases. With `limits` raised, 13 three-valued
-  parameters take 1.3 s to search instead of 22 s, and ten four-valued
-  parameters at strength 3 take 1.4 s instead of 178 s.
+  pairwise coverage with 15 cases after 3.7 million checks, where the
+  search used to stop at 68.89% after 20 million. `suggest` and
+  `suggestCases` do the same once their case budget, 10 by default, allows
+  15 cases. Thirteen three-valued parameters take 1.3 s to search instead
+  of 22 s, and ten four-valued parameters at strength 3 take 1.4 s instead
+  of 178 s.
 - Because work figures and budget stops differ, results now carry the
   algorithm id `greedy-v2`, and `readSuggestionsFile` refuses a file made
   with another id; regenerate it.
@@ -99,7 +98,9 @@ it is released.
   a machine that starts swapping or a crash: `ANALYSIS_INCOMPLETE` with the
   diagnostic `OUT_OF_MEMORY`, exit code 3 on the command line. Tables that
   would take more than four fifths of the machine's memory, or of its
-  container's, are refused before they are allocated. Parameter groups,
+  container's, are refused before they are allocated. So are the valid
+  configurations a search would keep, where the model has no constraints
+  and their number is therefore known before the run. Parameter groups,
   lists of missing interactions and chosen cases estimated at more than
   half of Node's heap limit are refused before they are built, because a
   full heap ends the process with exit code 134 and no error to catch; the
@@ -138,8 +139,7 @@ it is released.
   require them.
 - `analysisTimeMs` and `suggestionWork` accept `null`, which means no
   limit. Reports and suggestions files then record `null`, and the `work`
-  of a suggestion result has `budget: null`. The defaults are unchanged.
-  No other limit may be `null`.
+  of a suggestion result has `budget: null`. No other limit may be `null`.
 - `maxConstraintDepth` may be at most 500, because deeper constraint
   expressions overflow the call stack. JSON is read up to 1,024 levels of
   nesting instead of 512, so that a report whose model has a constraint
@@ -208,7 +208,7 @@ it is released.
   `note` lines.
 - On the command line an error that names limits ends with the options
   that raise them, such as
-  `Raise with: --limit maxRawConfigurations=1594323 --limit maxValidConfigurations=1594323`.
+  `Raise with: --limit maxValidConfigurations=43046721`.
   The values come from the `limit` field of the diagnostics: the largest
   given for each limit, and `<n>` where none is known. `generate` and
   `suggest` name the model file in an error of the search, as `analyze`
@@ -259,3 +259,20 @@ it is released.
   runtime report under a time limit of its own before the search. The
   suggestions schema accepts the new stop reason. Looking at the clock
   changes no choice and no work count.
+- The default limits are new. A run has no time limit and a search no
+  work limit unless one is given: `analysisTimeMs` and `suggestionWork`
+  are `null` by default, where they were 30 seconds and 20 million
+  checks. A run takes as long as it needs, says how far it is and stops
+  at Ctrl+C; `generate` with no option no longer stops short of its
+  target on a model that takes long. `maxParameters` is 64 instead of 20,
+  `maxRawConfigurations` 1,000,000,000 instead of 1,000,000 and
+  `maxValidConfigurations` 20,000,000 instead of 100,000, at which a
+  search keeps about 320 MB; the other limits are as they were. Reports
+  and suggestions files made under the defaults record `null` for time
+  and work. The size limits bound memory, not time: a model within them
+  can take hours, or days at a higher strength. Reading a report has no
+  time limit by default either, so set `analysisTimeMs` when reading one
+  you do not trust. The raw configurations stop most models long before
+  64 parameters do: thirty two-valued parameters are already over the
+  default. The Vitest reporter keeps its own time limit of five minutes
+  for each matrix.

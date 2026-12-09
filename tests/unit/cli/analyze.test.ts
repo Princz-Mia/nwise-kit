@@ -165,7 +165,7 @@ describe('nwise-kit analyze', () => {
 
   test('exits 3 when the raw product exceeds the limit', () => {
     const parameters = Object.fromEntries(
-      Array.from({ length: 20 }, (_, i) => [`p${String(i)}`, [0, 1]]),
+      Array.from({ length: 31 }, (_, i) => [`p${String(i)}`, [0, 1]]),
     );
     writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'big', strength: 2, parameters }));
     writeFileSync(cases, JSON.stringify({ schemaVersion: 1, modelId: 'big', cases: [] }));
@@ -174,15 +174,15 @@ describe('nwise-kit analyze', () => {
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe(
       `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
-        '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 1048576 raw configurations; the limit is 1000000\n' +
-        '    hint: Raise maxRawConfigurations to at least 1048576, or remove parameters or values.\n' +
-        'Raise with: --limit maxRawConfigurations=1048576\n',
+        '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 2147483648 raw configurations; the limit is 1000000000\n' +
+        '    hint: Raise maxRawConfigurations to at least 2147483648, or remove parameters or values.\n' +
+        'Raise with: --limit maxRawConfigurations=2147483648\n',
     );
   });
 
   test('exits 3, not 2, for a valid model with more parameters than the limit', () => {
     const parameters = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`p${String(i)}`, [0]]),
+      Array.from({ length: 65 }, (_, i) => [`p${String(i)}`, [0]]),
     );
     writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'big', strength: 2, parameters }));
     writeFileSync(cases, JSON.stringify({ schemaVersion: 1, modelId: 'big', cases: [] }));
@@ -190,9 +190,9 @@ describe('nwise-kit analyze', () => {
     expect(result.code).toBe(3);
     expect(result.stderr).toBe(
       `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
-        '  error TOO_MANY_PARAMETERS: /parameters: The model has 21 parameters; the limit is 20\n' +
-        '    hint: Raise maxParameters to at least 21, or remove parameters.\n' +
-        'Raise with: --limit maxParameters=21\n',
+        '  error TOO_MANY_PARAMETERS: /parameters: The model has 65 parameters; the limit is 64\n' +
+        '    hint: Raise maxParameters to at least 65, or remove parameters.\n' +
+        'Raise with: --limit maxParameters=65\n',
     );
     // A model that is also malformed stays invalid input, wherever the fault is.
     for (const fault of [{ strength: 0 }, { parameters: { ...parameters, last: [] } }]) {

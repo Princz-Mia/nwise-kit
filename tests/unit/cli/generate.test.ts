@@ -62,6 +62,23 @@ describe('nwise-kit generate', () => {
     expect(analysed.stdout).toContain(`declared  ${coverage} (100.00%)`);
   });
 
+  test('searches 117,649 configurations with no option, and not under a limit of 100,000', () => {
+    const names = Array.from({ length: 6 }, (_, i) => `p${String(i)}`);
+    const parameters = Object.fromEntries(names.map((name) => [name, [0, 1, 2, 3, 4, 5, 6]]));
+    writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'six', strength: 2, parameters }));
+    const result = generate();
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      'Cases: 0 existing, 63 added\n' +
+        'Coverage: 0/735 (0.00%) before, 735/735 (100.00%) with the added cases\n',
+    );
+    const limited = generate('--force', '--limit', 'maxValidConfigurations=100000');
+    expect(limited.code).toBe(3);
+    expect(limited.stderr).toContain(
+      'The model has 117649 valid configurations, which a search keeps at 16 bytes each (about 2 MiB); the limit is 100000\n',
+    );
+  });
+
   test('adds as many cases as the target needs, without a default cap', () => {
     const checkout = exampleDir('checkout', ['model.json']);
     const checkoutModel = join(checkout, 'model.json');

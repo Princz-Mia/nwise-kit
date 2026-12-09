@@ -2,7 +2,11 @@ import { NwiseKitError } from '../errors.js';
 import type { Diagnostic } from '../errors.js';
 import { describe, isRecord } from './shape.js';
 
-/** Resource bounds applied to every analysis. Exceeding one never yields an approximate result. */
+/**
+ * Resource bounds applied to every analysis. Exceeding one never yields an
+ * approximate result. By default the sizes are bounded and time and work
+ * are not.
+ */
 export interface Limits {
   readonly maxParameters: number;
   readonly maxConstraintDepth: number;
@@ -25,16 +29,16 @@ export interface Limits {
 }
 
 export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
-  maxParameters: 20,
+  maxParameters: 64,
   maxConstraintDepth: 32,
   maxConstraintNodes: 10_000,
-  maxRawConfigurations: 1_000_000,
-  maxValidConfigurations: 100_000,
+  maxRawConfigurations: 1_000_000_000,
+  maxValidConfigurations: 20_000_000,
   maxParameterGroups: 131_072,
   maxInteractionCells: 67_108_864,
   maxInteractions: 500_000,
-  analysisTimeMs: 30_000,
-  suggestionWork: 20_000_000,
+  analysisTimeMs: null,
+  suggestionWork: null,
 });
 
 /** Every limit by name, in the order they are shown and written. */
@@ -81,7 +85,7 @@ export function resolveLimits(overrides: Partial<Limits> = {}): Limits {
         code: 'INVALID_TYPE',
         severity: 'error',
         message: `Limits must be an object, not ${describe(overrides)}`,
-        hint: 'Pass an object such as { maxRawConfigurations: 5000000 }, or leave the limits out for the defaults.',
+        hint: 'Pass an object such as { analysisTimeMs: 60000 }, or leave the limits out for the defaults.',
       },
     ]);
   }
