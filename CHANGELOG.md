@@ -119,3 +119,7 @@ it is released.
   name or a value that is not a positive whole number is refused with
   `INVALID_LIMITS` instead of being used as it is, and only
   `analysisTimeMs` and `suggestionWork` may be `null`.
+- `maxConstraintDepth` may be at most 500, because deeper constraint
+  expressions overflow the call stack. JSON is read up to 1,024 levels of
+  nesting instead of 512, so that a report whose model has a constraint
+  that deep can be read back.

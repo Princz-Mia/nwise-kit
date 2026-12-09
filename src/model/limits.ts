@@ -43,10 +43,16 @@ export const NULLABLE_LIMITS: readonly (keyof Limits)[] = Object.freeze([
   'suggestionWork',
 ] as const);
 
+/**
+ * A constraint nested deeper than this can overflow the call stack while it
+ * is checked. The JSON parser reads a report whose model is this deep.
+ */
+export const DEEPEST_CONSTRAINT = 500;
+
 /** One line on what each limit bounds, for help texts and documentation. */
 export const LIMIT_HELP: Readonly<Record<keyof Limits, string>> = Object.freeze({
   maxParameters: 'Parameters in the model',
-  maxConstraintDepth: 'Nesting of one constraint',
+  maxConstraintDepth: `Nesting of one constraint (at most ${String(DEEPEST_CONSTRAINT)})`,
   maxConstraintNodes: 'Expressions in all constraints together',
   maxRawConfigurations: 'Value combinations before constraints; decides the time',
   maxValidConfigurations: 'Value combinations the constraints allow; decides the memory',
@@ -101,6 +107,9 @@ function limitProblem(key: keyof Limits, value: unknown): string | null {
   }
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
     return `Limit "${key}" must be a positive integer${nullable ? ' or null' : ''}`;
+  }
+  if (key === 'maxConstraintDepth' && value > DEEPEST_CONSTRAINT) {
+    return `Limit "${key}" may be at most ${String(DEEPEST_CONSTRAINT)}; deeper expressions overflow the call stack`;
   }
   return null;
 }
