@@ -1,5 +1,10 @@
+import { allocate } from '../memory.js';
+
 /** Configurations per chunk: 512 KiB of ranks. */
 export const CONFIGURATIONS_PER_CHUNK = 1 << 16;
+
+const WHAT = 'the valid configurations';
+const HINT = 'Reduce the model or lower maxValidConfigurations.';
 
 /**
  * Valid configurations in canonical order. Each is kept as its rank, its
@@ -40,7 +45,7 @@ export class ConfigurationStore {
       throw new Error('Internal error: more configurations were kept than the model has');
     }
     if (this.used === this.current.length) {
-      this.current = new Float64Array(this.chunkLength);
+      this.current = allocate(WHAT, HINT, () => new Float64Array(this.chunkLength));
       this.chunks.push(this.current);
       this.used = 0;
     }

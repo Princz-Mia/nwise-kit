@@ -9,6 +9,7 @@ import type { Diagnostic } from '../errors.js';
 import { NwiseKitError } from '../errors.js';
 import { contribution } from '../evidence/lifecycle.js';
 import { validateEvidence } from '../evidence/validate.js';
+import { allocate } from '../memory.js';
 import { matrixHash, modelHash } from '../model/canonical.js';
 import type { TestCase } from '../model/cases.js';
 import { caseValues } from '../model/cases.js';
@@ -35,6 +36,8 @@ export type Basis = 'declared' | 'observed' | 'passed';
 export type RecommendationKind = 'add-case' | 'rerun-existing';
 
 export type StopReason = 'target-reached' | 'case-budget' | 'work-budget';
+
+const TABLES_HINT = 'Lower the strength, or reduce parameters or domain values.';
 
 export interface Recommendation {
   readonly kind: RecommendationKind;
@@ -237,9 +240,11 @@ export interface GroupTables {
  * wrapping around.
  */
 export function flattenGroups(groups: readonly Group[], t: number): GroupTables {
-  const position = new Int32Array(groups.length * t);
-  const stride = new Float64Array(groups.length * t);
-  const firstCell = new Float64Array(groups.length);
+  const { position, stride, firstCell } = allocate('the search tables', TABLES_HINT, () => ({
+    position: new Int32Array(groups.length * t),
+    stride: new Float64Array(groups.length * t),
+    firstCell: new Float64Array(groups.length),
+  }));
   let cells = 0;
   groups.forEach((group, g) => {
     position.set(group.parameters, g * t);
@@ -276,12 +281,14 @@ function missingInteractions(
   const groups = universe.groups;
   const t = universe.strength;
   const { position, stride, firstCell, cells } = flattenGroups(groups, t);
-  /** 1 for each cell that is a valid interaction and not covered. */
-  const missing = new Uint8Array(cells);
-  /** Missing interactions of each group. */
-  const left = new Float64Array(groups.length);
-  /** The open groups in group order; the first `openCount` entries count. */
-  const open = new Int32Array(groups.length);
+  const { missing, left, open } = allocate('the map of missing interactions', TABLES_HINT, () => ({
+    /** 1 for each cell that is a valid interaction and not covered. */
+    missing: new Uint8Array(cells),
+    /** Missing interactions of each group. */
+    left: new Float64Array(groups.length),
+    /** The open groups in group order; the first `openCount` entries count. */
+    open: new Int32Array(groups.length),
+  }));
   let openCount = 0;
   groups.forEach((group, g) => {
     const valid = universe.valid[g] as Uint8Array;
@@ -374,7 +381,11 @@ interface CandidateHeap {
  * because each ends in the index of its candidate.
  */
 function candidateHeap(count: number): CandidateHeap {
-  const keys = new Float64Array(count);
+  const keys = allocate(
+    'the order of the candidates',
+    'Reduce the model or lower maxValidConfigurations.',
+    () => new Float64Array(count),
+  );
   for (let i = 0; i < count; i++) {
     keys[i] = i;
   }

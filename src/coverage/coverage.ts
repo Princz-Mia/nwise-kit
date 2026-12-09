@@ -1,3 +1,4 @@
+import { allocate } from '../memory.js';
 import type { DomainValue } from '../model/types.js';
 import type { Group, Level, Universe } from './universe.js';
 import { cellOf, decodeCell } from './universe.js';
@@ -36,7 +37,11 @@ export class CoverageSet {
     private readonly universe: Universe,
     private readonly level: Level = universe,
   ) {
-    this.bits = level.groups.map((g) => new Uint8Array(g.size));
+    this.bits = allocate(
+      'the coverage tables',
+      'Lower the strength, or reduce parameters or domain values.',
+      () => level.groups.map((g) => new Uint8Array(g.size)),
+    );
     this.perGroup = level.groups.map(() => 0);
   }
 

@@ -67,3 +67,6 @@ it is released.
 - Because work figures and budget stops differ, results now carry the
   algorithm id `greedy-v2`, and `readSuggestionsFile` refuses a file made
   with another id; regenerate it.
+- Memory that cannot be allocated is an error with a hint instead of a
+  `RangeError`: `ANALYSIS_INCOMPLETE` with the diagnostic `OUT_OF_MEMORY`,
+  exit code 3 on the command line.
