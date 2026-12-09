@@ -458,6 +458,37 @@ npx vitest run
 node dist/cli/index.js check --input nwise-kit-results/<run id>/<hash>.json --metric passed --min-coverage 90
 ```
 
+The reporter analyses each matrix when the test run ends, under the same
+[limits](#limits) as the command line. Its `limits` option changes them,
+with `null` where the command line says `none`:
+
+```ts
+new NwiseKitReporter({ limits: { maxParameters: 30, analysisTimeMs: 600_000 } });
+```
+
+That is the one place to set limits for a test run: `createMatrixSuite`
+checks each model under the limits of the reporter. One default is the
+reporter's own: `analysisTimeMs` is five minutes there, counted for each
+matrix. The analysis runs inside Vitest, where Ctrl+C may not stop it, so
+it has no time limit only when you ask for that with
+`analysisTimeMs: null`.
+
+A matrix whose analysis stops at a limit gets no report. It is listed
+under `errors` in the manifest, the message on standard error ends with
+the reporter option that raises the limit, and the other matrices are
+reported as usual. A model over a limit in a test file fails that file
+with the same option in the message. An analysis that takes longer than
+ten seconds says how far it is, in a line then and every thirty seconds
+after; the time on the line is that of the matrix under way.
+
+`check` and `report` redo the analysis of a report under their own
+limits. If a model needed a limit raised in the reporter, give them the
+same value with `--limit`. The same goes for time: the reporter allows
+five minutes where the command line allows 30 seconds, so a report whose
+analysis took longer than that needs
+`--limit analysisTimeMs=<milliseconds>` or `--limit analysisTimeMs=none`
+to be read.
+
 ## Compatibility
 
 - **Any application.** The command line and the library work on JSON files
