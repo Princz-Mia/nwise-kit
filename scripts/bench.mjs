@@ -1,6 +1,8 @@
 // Reproducible benchmarks of the built package. Each scenario runs in its
 // own Node process: two warm-up runs, then the measured runs, reporting
-// the duration of each and the peak resident memory of the process.
+// the duration of each and the peak resident memory of the process. The
+// searches of large models take seconds each and run once, with no
+// warm-up.
 //
 //   npm run bench                 run every scenario, print a Markdown table
 //   npm run bench -- --json f     also write the raw numbers to a file
@@ -77,7 +79,20 @@ const pinned = [
   { id: 'p01-is-0', rule: { eq: ['p01', 0] } },
 ];
 
-/** name → { description, build(): { run(kit) } } */
+/** A suite from scratch for a model without constraints, up to full coverage. */
+function fromScratch(name, strength, parameterCount, domainSize, description) {
+  return {
+    description,
+    once: true,
+    build() {
+      const m = model(name, strength, parameterCount, domainSize);
+      const search = { model: m, cases: [], targetCoverage: 100, maxNewCases: 100_000 };
+      return (kit) => kit.suggestCases(search);
+    },
+  };
+}
+
+/** name → { description, once?, build(): run(kit) }; `once` is one run with no warm-up. */
 const SCENARIOS = {
   'pairwise-10x3': {
     description: '10 parameters x 3 values, strength 2, 1,000 rows (the stated target)',
@@ -111,11 +126,11 @@ const SCENARIOS = {
       return (kit) => kit.analyzeMatrix({ model: m, cases });
     },
   },
-  'near-limit-12x3': {
+  'pinned-12x3': {
     description:
       '12 x 3, strength 2, 531,441 raw and 59,049 valid configurations (two parameters pinned), 1,000 rows',
     build() {
-      const m = model('near-limit-12x3', 2, 12, 3, pinned);
+      const m = model('pinned-12x3', 2, 12, 3, pinned);
       const cases = rows(m, 1000, 4, (row) => ({ ...row, p00: 0, p01: 0 }));
       return (kit) => kit.analyzeMatrix({ model: m, cases });
     },
@@ -148,23 +163,60 @@ const SCENARIOS = {
       };
     },
   },
+  'generate-13x3': fromScratch(
+    'generate-13x3',
+    2,
+    13,
+    3,
+    '13 x 3, strength 2: a suite from scratch over 1,594,323 valid configurations',
+  ),
+  'generate-14x3': fromScratch(
+    'generate-14x3',
+    2,
+    14,
+    3,
+    '14 x 3, strength 2: a suite from scratch over 4,782,969 valid configurations',
+  ),
+  'generate-15x3': fromScratch(
+    'generate-15x3',
+    2,
+    15,
+    3,
+    '15 x 3, strength 2: a suite from scratch over 14,348,907 valid configurations',
+  ),
+  'generate-20x2': fromScratch(
+    'generate-20x2',
+    2,
+    20,
+    2,
+    '20 x 2, strength 2: a suite from scratch over 1,048,576 valid configurations',
+  ),
+  'generate-threeway-10x4': fromScratch(
+    'generate-threeway-10x4',
+    3,
+    10,
+    4,
+    '10 x 4, strength 3: a suite from scratch over 1,048,576 valid configurations',
+  ),
 };
 
 async function child(name, runs) {
   const kit = await import('../dist/index.js');
+  const { once = false } = SCENARIOS[name];
   const run = SCENARIOS[name].build();
-  for (let i = 0; i < WARM_UP; i++) {
+  const warmUp = once ? 0 : WARM_UP;
+  for (let i = 0; i < warmUp; i++) {
     run(kit);
   }
   const durations = [];
-  for (let i = 0; i < runs; i++) {
+  for (let i = 0; i < (once ? 1 : runs); i++) {
     const started = performance.now();
     run(kit);
     durations.push(performance.now() - started);
   }
   // maxRSS is in kilobytes.
   process.stdout.write(
-    JSON.stringify({ durations, peakRssMiB: process.resourceUsage().maxRSS / 1024 }),
+    JSON.stringify({ warmUp, durations, peakRssMiB: process.resourceUsage().maxRSS / 1024 }),
   );
 }
 
@@ -197,12 +249,13 @@ function main() {
       console.error(result.stderr);
       throw new Error(`scenario ${name} failed`);
     }
-    const { durations, peakRssMiB } = JSON.parse(result.stdout);
+    const { warmUp, durations, peakRssMiB } = JSON.parse(result.stdout);
     const sorted = [...durations].sort((a, b) => a - b);
     results.push({
       name,
       description: SCENARIOS[name].description,
-      runs,
+      warmUp,
+      runs: durations.length,
       medianMs: percentile(sorted, 50),
       p95Ms: percentile(sorted, 95),
       maxMs: sorted.at(-1),
@@ -214,18 +267,18 @@ function main() {
   );
   console.log(`System: ${machine.os}, Node.js ${machine.node}, ${machine.package}`);
   console.log(
-    `Policy: ${String(WARM_UP)} warm-up runs, then ${String(runs)} measured runs, one process per scenario\n`,
+    'Policy: one process per scenario, with the warm-up runs and then the measured runs of its row\n',
   );
-  console.log('| Scenario | Median (ms) | p95 (ms) | Max (ms) | Peak RSS (MiB) |');
-  console.log('| --- | ---: | ---: | ---: | ---: |');
+  console.log('| Scenario | Warm-up | Runs | Median (ms) | p95 (ms) | Max (ms) | Peak RSS (MiB) |');
+  console.log('| --- | ---: | ---: | ---: | ---: | ---: | ---: |');
   for (const r of results) {
     console.log(
-      `| ${r.name} | ${r.medianMs.toFixed(1)} | ${r.p95Ms.toFixed(1)} | ${r.maxMs.toFixed(1)} | ${r.peakRssMiB.toFixed(0)} |`,
+      `| ${r.name} | ${String(r.warmUp)} | ${String(r.runs)} | ${r.medianMs.toFixed(1)} | ${r.p95Ms.toFixed(1)} | ${r.maxMs.toFixed(1)} | ${r.peakRssMiB.toFixed(0)} |`,
     );
   }
   const json = option('--json', undefined);
   if (json !== undefined) {
-    writeFileSync(json, `${JSON.stringify({ machine, warmUp: WARM_UP, results }, null, 2)}\n`);
+    writeFileSync(json, `${JSON.stringify({ machine, results }, null, 2)}\n`);
   }
 }
 

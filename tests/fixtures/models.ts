@@ -32,3 +32,37 @@ export const checkout = {
     },
   ],
 } as const;
+
+const SWITCH_NAMES = Array.from({ length: 17 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+
+/**
+ * Seventeen switches, p00 to p16, where p16 may be on only when all the
+ * others are. With p16 off every setting of the other sixteen is valid,
+ * 65,536 configurations, and the one with all seventeen on comes last in
+ * canonical order: 65,537 valid of 131,072 raw.
+ */
+export const switches = {
+  schemaVersion: 1,
+  id: 'switches',
+  strength: 2,
+  parameters: Object.fromEntries(SWITCH_NAMES.map((name) => [name, [0, 1]])),
+  constraints: [
+    {
+      id: 'last-needs-all',
+      rule: {
+        or: [
+          { eq: ['p16', 0] },
+          { and: SWITCH_NAMES.slice(0, 16).map((name) => ({ eq: [name, 1] })) },
+        ],
+      },
+    },
+  ],
+};
+
+/** Builds switch rows from strings of seventeen digits, read as p00 to p16. */
+export function switchRows(...configs: string[]): { id: string; values: Record<string, number> }[] {
+  return configs.map((config, i) => ({
+    id: `row-${String(i)}`,
+    values: Object.fromEntries(SWITCH_NAMES.map((name, p) => [name, Number(config[p])])),
+  }));
+}

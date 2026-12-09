@@ -7,6 +7,7 @@ import { reportCommand } from './report.js';
 import { suggestCommand } from './suggest.js';
 import { EXIT, exitCodeFor, renderError } from './exit.js';
 import type { CliIo } from './io.js';
+import { limitsHelp } from './limits.js';
 
 type Command = (argv: readonly string[], io: CliIo) => number;
 
@@ -39,7 +40,17 @@ Exit codes:
   0  Success; any requested gate passed
   1  A coverage gate, a required suggestion target or a generation target was not met
   2  Invalid arguments or input, an unavailable metric or an unsatisfiable model
-  3  Incomplete analysis, a resource limit, an I/O failure or an internal error
+  3  Incomplete analysis, a model over a resource limit, an I/O failure or an internal error
+
+Limits (name, default, what it bounds):
+${limitsHelp()}
+By default a run has no limit on its time, nor a search on its work: it
+takes as long as it needs. Press Ctrl+C to stop a run at once; it then
+writes no file. A long run says on standard error how far it is, unless
+--no-progress is given.
+Set a limit on any command with --limit <name>=<value>, once per limit.
+A run that stops at a limit names it and, where it can, the value that
+is enough.
 `;
 
 /** Runs the CLI and returns its exit code. Never throws. */

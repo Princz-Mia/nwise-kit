@@ -1,6 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import v8 from 'node:v8';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { LIMIT_NAMES } from '../../../src/model/limits.js';
+import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import { exampleDir, runCli } from './helpers.js';
 
 let dir: string;
@@ -21,7 +24,30 @@ beforeEach(() => {
   expect(analysed.code).toBe(0);
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('nwise-kit check', () => {
+  test('refuses, with exit code 3, a file of small values that would fill the heap', () => {
+    // 120,000 bytes of text hold 40,000 empty objects, about 2.5 MiB once parsed.
+    const dense = join(dir, 'dense.json');
+    writeFileSync(dense, `[${'{},'.repeat(39_999)}{}]`);
+    const real = v8.getHeapStatistics();
+    vi.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...real, heap_size_limit: 24 * 2 ** 20 });
+    const result = runCli('check', '--input', dense, '--min-coverage', '0');
+    expect(result).toEqual({
+      code: 3,
+      stdout: '',
+      stderr: `nwise-kit: Cannot read ${dense}: going by its first 76%, it is counted as taking about 3 MiB of Node's heap, more than the third of 6 MiB that a file may take; NODE_OPTIONS=--max-old-space-size=8 or more makes room
+`,
+    });
+    // The report of the example is small enough for the same heap.
+    expect(
+      runCli('check', '--input', report, '--metric', 'declared', '--min-coverage', '0').code,
+    ).toBe(0);
+  });
+
   test('exits 0 when declared coverage meets the threshold', () => {
     const result = runCli(
       'check',
@@ -81,6 +107,64 @@ describe('nwise-kit check', () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toContain(`INVALID_REPORT: ${report}:`);
     expect(result.stderr).toContain('REPORT_INCONSISTENT: /metrics');
+  });
+
+  test('exits 3, not 2, for a report whose model is over the limits it is read with', () => {
+    const parameters = Object.fromEntries(
+      Array.from({ length: 66 }, (_, i) => [`p${String(i)}`, [0]]),
+    );
+    const wide = createStaticReport({
+      model: { schemaVersion: 1, id: 'wide', strength: 2, parameters },
+      matrix: { schemaVersion: 1, modelId: 'wide', cases: [] },
+      limits: { maxParameters: 66 },
+      toolVersion: '9.9.9-test',
+    });
+    writeFileSync(report, formatReport(wide));
+    const check = ['check', '--input', report, '--metric', 'declared', '--min-coverage', '0'];
+    expect(runCli(...check)).toEqual({
+      code: 3,
+      stdout: '',
+      stderr:
+        `nwise-kit: LIMIT_EXCEEDED: ${report}: The model is larger than the limits allow\n` +
+        '  error TOO_MANY_PARAMETERS: /model/parameters: The model has 66 parameters; the limit is 64\n' +
+        '    hint: Raise maxParameters to at least 66, or remove parameters.\n' +
+        '  note REPORT_LIMITS_HIGHER: /limits/maxParameters: The report was produced with maxParameters 66; it is being read with 64\n' +
+        '    hint: This is what the report records and it is not checked; the model may need far less. Go by it only for a report you trust.\n' +
+        'Raise with: --limit maxParameters=66\n',
+    });
+    expect(runCli(...check, '--limit', 'maxParameters=66').code).toBe(0);
+
+    // Whatever a report records of its limits, the options to paste come from the counts taken.
+    const huge = Object.fromEntries(LIMIT_NAMES.map((name) => [name, Number.MAX_SAFE_INTEGER]));
+    const limits = { ...huge, maxConstraintDepth: 500, analysisTimeMs: null, suggestionWork: null };
+    writeFileSync(report, JSON.stringify({ ...wide, limits }));
+    const lines = runCli(...check).stderr.split('\n');
+    const notes = lines.filter((line) => line.startsWith('  note REPORT_LIMITS_HIGHER: /limits/'));
+    expect(notes).toHaveLength(7);
+    expect(lines.slice(-2)).toEqual(['Raise with: --limit maxParameters=66', '']);
+    // The read stopped at a size, so nothing is said of the time the report had.
+    expect(lines.filter((line) => line.includes('analysisTimeMs'))).toEqual([]);
+  });
+
+  test('exits 2 for a report whose limits were recorded by another version', () => {
+    const stored = JSON.parse(readFileSync(report, 'utf8')) as { limits: Record<string, unknown> };
+    delete stored.limits['maxInteractionCells'];
+    writeFileSync(report, JSON.stringify(stored));
+    const result = runCli(
+      'check',
+      '--input',
+      report,
+      '--metric',
+      'declared',
+      '--min-coverage',
+      '0',
+    );
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      `nwise-kit: INVALID_REPORT: ${report}: The report has 1 error\n` +
+        '  error MISSING_KEY: /limits: The record of limits is missing "maxInteractionCells"\n' +
+        '    hint: Regenerate the report with this version.\n',
+    );
   });
 
   test('exits 2 for an unsupported report version', () => {

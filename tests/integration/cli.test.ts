@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +72,20 @@ describe('the built nwise-kit binary', () => {
     );
     expect(partial.code).toBe(1);
   });
+
+  test('generates the cases of a model of 1,594,323 configurations with no limit raised', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nwise-kit-bin-'));
+    const model = join(dir, 'model.json');
+    const names = Array.from({ length: 13 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    const parameters = Object.fromEntries(names.map((name) => [name, [0, 1, 2]]));
+    writeFileSync(model, JSON.stringify({ schemaVersion: 1, id: 'wide', strength: 2, parameters }));
+    const generated = cli('generate', '--model', model, '--out', join(dir, 'cases.json'));
+    expect(generated.code).toBe(0);
+    expect(generated.stdout).toContain(
+      'Cases: 0 existing, 21 added\n' +
+        'Coverage: 0/702 (0.00%) before, 702/702 (100.00%) with the added cases\n',
+    );
+  }, 60_000);
 
   test('exits 2 for an unknown option', () => {
     const result = cli('analyze', '--bogus');

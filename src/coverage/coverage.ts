@@ -1,3 +1,4 @@
+import { allocate, requireHeap } from '../memory.js';
 import type { DomainValue } from '../model/types.js';
 import type { Group, Level, Universe } from './universe.js';
 import { cellOf, decodeCell } from './universe.js';
@@ -18,6 +19,9 @@ export interface Interaction {
   readonly indices: readonly number[];
 }
 
+/** About how much of Node's heap one listed interaction takes. */
+export const HEAP_BYTES_PER_INTERACTION = 400;
+
 export function metric(covered: number, total: number): Metric {
   return { covered, total, percentage: (covered * 100) / total };
 }
@@ -34,9 +38,13 @@ export class CoverageSet {
 
   constructor(
     private readonly universe: Universe,
-    private readonly level: Level = universe,
+    readonly level: Level = universe,
   ) {
-    this.bits = level.groups.map((g) => new Uint8Array(g.size));
+    this.bits = allocate(
+      'the coverage tables',
+      'Lower the strength, or reduce parameters or domain values.',
+      () => level.groups.map((g) => new Uint8Array(g.size)),
+    );
     this.perGroup = level.groups.map(() => 0);
   }
 
@@ -68,6 +76,11 @@ export class CoverageSet {
     return this.count;
   }
 
+  /** How many valid interactions are not covered. */
+  get missingCount(): number {
+    return this.level.interactions - this.count;
+  }
+
   /** Overall coverage: covered interactions over valid interactions, summed across groups. */
   metric(): Metric {
     return metric(this.count, this.level.interactions);
@@ -77,8 +90,19 @@ export class CoverageSet {
     return this.level.groupTotals.map((total, g) => metric(this.perGroup[g] ?? 0, total));
   }
 
-  /** Valid interactions not covered, by group order and then by domain indices. */
-  missing(): Interaction[] {
+  /**
+   * Valid interactions not covered, by group order and then by domain
+   * indices. A list too long for Node's heap is refused before it is built.
+   * `heldBytes` is the heap taken by what the caller keeps beside the list,
+   * such as the lists it made before; the list has to fit together with it.
+   */
+  missing(heldBytes = 0): Interaction[] {
+    requireHeap(
+      this.missingCount * HEAP_BYTES_PER_INTERACTION,
+      'the list of missing interactions',
+      'Add cases or lower the strength.',
+      heldBytes,
+    );
     const result: Interaction[] = [];
     this.level.groups.forEach((group, g) => {
       const valid = this.level.valid[g] as Uint8Array;

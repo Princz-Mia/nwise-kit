@@ -1,10 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { NwiseKitError } from '../../../src/errors.js';
+import { DEFAULT_LIMITS } from '../../../src/model/limits.js';
 import { parseJson } from '../../../src/model/json.js';
 import { createStaticReport, formatReport } from '../../../src/reports/report.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
+import { failIndentedJson } from '../../support/json.js';
 
 function read(path: string): unknown {
   return parseJson(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'));
@@ -51,11 +53,33 @@ describe('createStaticReport', () => {
       values: [0, 1],
     });
     expect(report.missing.observed).toBeNull();
-    expect(report.limits.maxParameters).toBe(20);
+    expect(report.limits).toEqual(DEFAULT_LIMITS);
   });
 
   test('matches the report schema', () => {
     expect(reportSchema(JSON.parse(formatReport(report)))).toBe(true);
+  });
+
+  test('writes no time or work limit as null, which the schema accepts and nothing else', () => {
+    const unlimited = createStaticReport({
+      model: golden,
+      matrix,
+      limits: { analysisTimeMs: null, suggestionWork: null },
+      toolVersion: '1.2.3',
+    });
+    const text = formatReport(unlimited);
+    const written = JSON.parse(text) as { limits: Record<string, unknown> };
+    expect(written.limits).toMatchObject({ analysisTimeMs: null, suggestionWork: null });
+    expect(reportSchema(written)).toBe(true);
+    for (const limits of [
+      { ...written.limits, maxInteractions: null },
+      { ...written.limits, analysisTimeMs: 0 },
+      { ...written.limits, suggestionWork: 1.5 },
+      { ...written.limits, maxParameterGroups: undefined },
+      { ...written.limits, maxInteractionCells: undefined },
+    ]) {
+      expect(reportSchema(JSON.parse(JSON.stringify({ ...written, limits })))).toBe(false);
+    }
   });
 
   test.each(
@@ -89,5 +113,27 @@ describe('createStaticReport', () => {
     const text = formatReport(report);
     expect(text.endsWith('}\n')).toBe(true);
     expect(text).toContain('\n  "schemaVersion": 1,');
+  });
+
+  test('reports a report too long for one text as an error with a hint', () => {
+    failIndentedJson();
+    let thrown: unknown;
+    try {
+      formatReport(report);
+    } catch (error) {
+      thrown = error;
+    }
+    vi.restoreAllMocks();
+    expect(thrown).toBeInstanceOf(NwiseKitError);
+    expect(thrown).toMatchObject({
+      code: 'ANALYSIS_INCOMPLETE',
+      message: 'The report is too large to write as one JSON file',
+      diagnostics: [
+        {
+          code: 'OUTPUT_TOO_LARGE',
+          hint: 'No limit changes this (the ceiling is about 512 MB of text). Add cases, lower the strength or shorten names.',
+        },
+      ],
+    });
   });
 });

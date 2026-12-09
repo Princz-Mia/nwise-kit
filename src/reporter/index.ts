@@ -2,19 +2,38 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type { Reporter, TestCase, TestModule, Vitest } from 'vitest/node';
+import { createProgress } from '../cli/progress.js';
+import { prepareMatrixInputs } from '../coverage/inputs.js';
 import { NwiseKitError } from '../errors.js';
 import type { RunFilters, TestEvidence, TestOutcome } from '../evidence/types.js';
+import { toJsonText } from '../memory.js';
+import type { Limits } from '../model/limits.js';
+import { resolveLimits } from '../model/limits.js';
 import type { RuntimeReport } from '../reports/report.js';
-import { createRuntimeReport, formatReport } from '../reports/report.js';
+import { formatReport, runtimeReportFor } from '../reports/report.js';
 import { formatMetric, neutralize, renderDiagnostic } from '../reports/terminal.js';
 import type { CaseMeta, Handshake, Registration } from '../vitest/protocol.js';
-import { isCaseMeta, KEY, PROTOCOL } from '../vitest/protocol.js';
+import { isCaseMeta, KEY, PROTOCOL, raiseInReporter } from '../vitest/protocol.js';
+
+/**
+ * The time the analysis of one matrix may take unless `limits` says
+ * otherwise: five minutes. The reporter analyses at the end of a test
+ * run, inside Vitest, where a long analysis cannot be counted on to stop
+ * at Ctrl+C, so here the time limit has a default of its own.
+ */
+export const REPORTER_ANALYSIS_TIME_MS = 300_000;
 
 export interface NwiseKitReporterOptions {
   /** Directory for results; each run gets its own subdirectory. Default: ./nwise-kit-results */
   readonly outputDir?: string;
   /** Where to print the summary and problems. Defaults to standard error. */
   readonly write?: (text: string) => void;
+  /**
+   * Resource limits, for the analysis of each matrix and for the models
+   * the test files bind their tests to. `analysisTimeMs` is
+   * `REPORTER_ANALYSIS_TIME_MS` unless given; null means no time limit.
+   */
+  readonly limits?: Partial<Limits>;
 }
 
 /** One matrix's report in a run, as listed in the manifest. */
@@ -47,6 +66,41 @@ function readToolVersion(): string {
   return manifest.version;
 }
 
+/** The limits of a reporter: the given ones over the defaults, with its own default for the time. */
+function reporterLimits(overrides: Partial<Limits> | undefined): Limits {
+  const limits = resolveLimits(overrides);
+  // Only a key of the object itself is a given limit, as where the limits are resolved.
+  const given = { ...overrides }.analysisTimeMs !== undefined;
+  return given ? limits : { ...limits, analysisTimeMs: REPORTER_ANALYSIS_TIME_MS };
+}
+
+/**
+ * What the console says under a failure: its diagnostics with their
+ * hints and, when a limit stopped the analysis, how to raise it.
+ */
+function detailsOf(error: unknown): string {
+  if (!(error instanceof NwiseKitError)) {
+    return '';
+  }
+  const raise = raiseInReporter(error.diagnostics);
+  return `${error.diagnostics.map(renderDiagnostic).join('')}${raise === '' ? '' : `${raise}\n`}`;
+}
+
+/**
+ * A failure as one line of the manifest, which is all that is kept of it
+ * after the run: the error and what its diagnostics add, such as the
+ * count and the limit for each limit a model passes.
+ */
+function failureText(error: unknown): string {
+  if (!(error instanceof NwiseKitError)) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  const details = error.diagnostics
+    .filter((d) => d.severity === 'error' && !d.message.startsWith(error.message))
+    .map((d) => d.message);
+  return details.length === 0 ? error.message : `${error.message}: ${details.join('. ')}`;
+}
+
 /**
  * Collects the checkpoints recorded by matrix tests and their final
  * outcomes, and writes one runtime report per matrix plus a manifest to
@@ -56,6 +110,7 @@ function readToolVersion(): string {
 export class NwiseKitReporter implements Reporter {
   private readonly outputDir: string;
   private readonly write: (text: string) => void;
+  private readonly limits: Limits;
   private runId = '';
   private root = process.cwd();
   private filters: RunFilters | null = null;
@@ -66,6 +121,7 @@ export class NwiseKitReporter implements Reporter {
   constructor(options: NwiseKitReporterOptions = {}) {
     this.outputDir = options.outputDir ?? './nwise-kit-results';
     this.write = options.write ?? ((text) => process.stderr.write(text));
+    this.limits = reporterLimits(options.limits);
   }
 
   onInit(vitest: Vitest): void {
@@ -74,7 +130,7 @@ export class NwiseKitReporter implements Reporter {
     const pattern = vitest.config.testNamePattern;
     this.pattern = pattern;
     this.filters = pattern === undefined ? null : { testNamePattern: pattern.source, files: [] };
-    const handshake: Handshake = { protocol: PROTOCOL, runId: this.runId };
+    const handshake: Handshake = { protocol: PROTOCOL, runId: this.runId, limits: this.limits };
     vitest.provide(KEY, handshake);
   }
 
@@ -216,37 +272,44 @@ export class NwiseKitReporter implements Reporter {
         errors.push(`Matrix ${hash.slice(0, 12)}: no test file registered its model and cases`);
         continue;
       }
+      const file = `${hash}.json`;
       let report: RuntimeReport;
+      // A matrix that cannot be analysed or written is listed as an error; the others still are.
       try {
-        report = createRuntimeReport({
-          model: state.registration.model,
-          matrix: {
+        const inputs = prepareMatrixInputs(
+          state.registration.model,
+          {
             schemaVersion: 1,
             modelId: (state.registration.model as { id: string }).id,
             cases: state.registration.cases,
           },
-          evidence: {
-            schemaVersion: 1,
-            runId: this.runId,
-            modelHash: state.modelHash,
-            matrixHash: hash,
-            filters: this.filters,
-            infrastructureErrors: infrastructure,
-            tests: [...state.tests.values()],
-          },
-          toolVersion,
-        });
-      } catch (error) {
-        const details =
-          error instanceof NwiseKitError ? error.diagnostics.map(renderDiagnostic).join('') : '';
-        errors.push(
-          `Matrix ${hash.slice(0, 12)}: ${error instanceof Error ? error.message : String(error)}`,
+          this.limits,
         );
-        this.write(`nwise-kit: ${neutralize(errors.at(-1) ?? '')}\n${details}`);
+        const evidence = {
+          schemaVersion: 1,
+          runId: this.runId,
+          modelHash: state.modelHash,
+          matrixHash: hash,
+          filters: this.filters,
+          infrastructureErrors: infrastructure,
+          tests: [...state.tests.values()],
+        };
+        // A long analysis says now and then how far it is, in lines that stay.
+        // Each matrix is followed on its own, so the time on a line is the
+        // time its limit counts.
+        const progress = createProgress(
+          { stdout: () => undefined, stderr: this.write, toolVersion },
+          { enabled: true },
+        );
+        report = runtimeReportFor(inputs, evidence, toolVersion, progress.run);
+        writeFileSync(join(directory, file), formatReport(report));
+      } catch (error) {
+        const matrix = `Matrix ${hash.slice(0, 12)}`;
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`${matrix}: ${failureText(error)}`);
+        this.write(`nwise-kit: ${neutralize(`${matrix}: ${message}`)}\n${detailsOf(error)}`);
         continue;
       }
-      const file = `${hash}.json`;
-      writeFileSync(join(directory, file), formatReport(report));
       entries.push({
         modelId: report.model.id,
         matrixHash: hash,
@@ -258,7 +321,10 @@ export class NwiseKitReporter implements Reporter {
       );
     }
     const manifest: Manifest = { schemaVersion: 1, runId: this.runId, reports: entries, errors };
-    writeFileSync(join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    writeFileSync(
+      join(directory, 'manifest.json'),
+      toJsonText(manifest, 'The manifest', 'Run fewer matrices at once.'),
+    );
     this.write(
       `nwise-kit: runtime reports in ${neutralize(relative(process.cwd(), directory) || '.')}\n`,
     );

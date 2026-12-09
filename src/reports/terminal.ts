@@ -1,6 +1,7 @@
 import type { Metric } from '../coverage/coverage.js';
 import type { Diagnostic } from '../errors.js';
 import type { DomainValue } from '../model/types.js';
+import type { Progress } from '../run.js';
 import type { StopReason, SuggestionResult } from '../suggestions/greedy.js';
 import type { CoverageVerdict } from './check.js';
 import type { Report, ReportInteraction } from './report.js';
@@ -41,7 +42,7 @@ export function formatInteraction(interaction: ReportInteraction): string {
 }
 
 /** What interactions of a strength are called in summaries. */
-function unitOf(strength: number): string {
+export function unitOf(strength: number): string {
   switch (strength) {
     case 1:
       return 'values';
@@ -120,13 +121,20 @@ function runLines(report: Report): string[] {
 
 /** One diagnostic as indented lines, for standard error. */
 export function renderDiagnostic(diagnostic: Diagnostic): string {
+  return labelled(diagnostic.severity, diagnostic);
+}
+
+/** A diagnostic that says more about an error without being a problem itself, in the same form. */
+export function renderNote(diagnostic: Diagnostic): string {
+  return labelled('note', diagnostic);
+}
+
+function labelled(label: string, diagnostic: Diagnostic): string {
   const where =
     diagnostic.path === undefined || diagnostic.path === ''
       ? ''
       : `${neutralize(diagnostic.path)}: `;
-  const lines = [
-    `  ${diagnostic.severity} ${diagnostic.code}: ${where}${neutralize(diagnostic.message)}`,
-  ];
+  const lines = [`  ${label} ${diagnostic.code}: ${where}${neutralize(diagnostic.message)}`];
   if (diagnostic.hint !== undefined) {
     lines.push(`    hint: ${neutralize(diagnostic.hint)}`);
   }
@@ -153,10 +161,12 @@ export function renderVerdict(verdict: CoverageVerdict): string {
   return `${outcome}: ${verdict.metric} coverage ${counts} ${relation} the ${verdict.threshold}% threshold\n`;
 }
 
-const STOP_REASONS: Readonly<Record<StopReason, string>> = {
+/** Why a search stopped, naming the option or the limit that stopped it. */
+export const STOP_REASONS: Readonly<Record<StopReason, string>> = {
   'target-reached': 'the target was reached',
-  'case-budget': 'the case budget ran out before the target',
-  'work-budget': 'the work budget ran out before the target',
+  'case-budget': '--max-new-cases was reached before the target',
+  'work-budget': 'the suggestionWork limit ran out before the target',
+  'time-limit': 'the analysisTimeMs limit passed before the target',
 };
 
 /** The human-readable summary of a generated matrix, for standard output. */
@@ -173,6 +183,78 @@ export function renderGeneration(result: SuggestionResult, existingCases: number
     );
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** The option that raises the limit a search stopped at; either limit can also be switched off. */
+const STOP_LIMITS: Readonly<Partial<Record<StopReason, string>>> = {
+  'work-budget': '--limit suggestionWork=<n|none>',
+  'time-limit': '--limit analysisTimeMs=<n|none>',
+};
+
+/**
+ * Where a generated matrix was written, for standard output, and what to
+ * do when it is short of its target. A stop at a limit names the option
+ * that raises it. Going on from the matrix is not offered there: a run
+ * that starts from cases usually scores every configuration before its
+ * first choice, so under the same limit it may add nothing. A stop at
+ * --max-new-cases gets the command that goes on from the matrix as the
+ * cases of another run, which writes to a file of its own and needs the
+ * limits of this one: `limits`, each as it was given to --limit. A
+ * matrix that adds nothing says so.
+ */
+export function renderWritten(
+  path: string,
+  result: SuggestionResult,
+  limits: readonly string[] = [],
+): string {
+  const added = result.recommendations.length;
+  const lines = [
+    `${added === 0 ? 'No case was added. ' : ''}Matrix written to ${neutralize(path)}`,
+  ];
+  const raise = STOP_LIMITS[result.stopReason];
+  if (raise !== undefined) {
+    lines.push(`Raise with: ${raise}`);
+  }
+  if (result.stopReason === 'case-budget') {
+    const again = 'nwise-kit generate --model <model> --cases <this file> --out <a new file>';
+    lines.push(`To add more: ${[again, ...limits.map((limit) => `--limit ${limit}`)].join(' ')}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** How long a run has taken, in the two largest units that fit: `12 s`, `3 min 05 s`, `1 h 02 min`. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  if (minutes === 0) {
+    return `${String(seconds)} s`;
+  }
+  return minutes < 60
+    ? `${String(minutes)} min ${two(seconds % 60)} s`
+    : `${String(Math.floor(minutes / 60))} h ${two(minutes % 60)} min`;
+}
+
+/**
+ * One line that says how far a run is, for standard error. `unit` is what
+ * the interactions of the model strength are called. The time comes
+ * first: a terminal too narrow for the line cuts off its end, and half a
+ * time would read as another time. The line names no time left: neither
+ * how many configurations are valid nor how many cases a search will
+ * choose is known before the end.
+ */
+export function renderProgress(progress: Progress, unit: string): string {
+  const start = `nwise-kit: ${formatElapsed(progress.elapsedMs)}, `;
+  switch (progress.phase) {
+    case 'enumeration': {
+      const percent = (BigInt(progress.visited) * 100n) / BigInt(progress.total);
+      return `${start}enumerating ${percent.toString()}% of ${String(progress.total)} configurations, ${String(progress.valid)} valid`;
+    }
+    case 'coverage':
+      return `${start}measuring ${String(progress.strength)}-way coverage, ${String(progress.rows)} of ${String(progress.total)} rows`;
+    case 'search':
+      return `${start}${String(progress.cases)} case${progress.cases === 1 ? '' : 's'} chosen, ${String(progress.covered)} of ${String(progress.total)} ${unit} covered`;
+  }
 }
 
 /** The human-readable summary of a suggestion search, for standard output. */

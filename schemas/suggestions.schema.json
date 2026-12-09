@@ -42,7 +42,7 @@
       "const": "suggestions"
     },
     "algorithm": {
-      "const": "greedy-v1"
+      "const": "greedy-v2"
     },
     "basis": {
       "enum": ["declared", "observed", "passed"]
@@ -148,7 +148,7 @@
       "type": "boolean"
     },
     "stopReason": {
-      "enum": ["target-reached", "case-budget", "work-budget"]
+      "enum": ["target-reached", "case-budget", "work-budget", "time-limit"]
     },
     "remaining": {
       "type": "array",
@@ -166,7 +166,7 @@
           "minimum": 0
         },
         "budget": {
-          "$ref": "#/$defs/positiveInteger"
+          "$ref": "#/$defs/positiveIntegerOrNull"
         }
       }
     },
@@ -181,25 +181,18 @@
       "additionalProperties": false,
       "required": [
         "maxParameters",
-        "maxRawConfigurations",
-        "maxValidConfigurations",
-        "maxInteractions",
         "maxConstraintDepth",
         "maxConstraintNodes",
+        "maxRawConfigurations",
+        "maxValidConfigurations",
+        "maxParameterGroups",
+        "maxInteractionCells",
+        "maxInteractions",
         "analysisTimeMs",
         "suggestionWork"
       ],
       "properties": {
         "maxParameters": {
-          "$ref": "#/$defs/positiveInteger"
-        },
-        "maxRawConfigurations": {
-          "$ref": "#/$defs/positiveInteger"
-        },
-        "maxValidConfigurations": {
-          "$ref": "#/$defs/positiveInteger"
-        },
-        "maxInteractions": {
           "$ref": "#/$defs/positiveInteger"
         },
         "maxConstraintDepth": {
@@ -208,11 +201,26 @@
         "maxConstraintNodes": {
           "$ref": "#/$defs/positiveInteger"
         },
-        "analysisTimeMs": {
+        "maxRawConfigurations": {
           "$ref": "#/$defs/positiveInteger"
         },
-        "suggestionWork": {
+        "maxValidConfigurations": {
           "$ref": "#/$defs/positiveInteger"
+        },
+        "maxParameterGroups": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "maxInteractionCells": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "maxInteractions": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "analysisTimeMs": {
+          "$ref": "#/$defs/positiveIntegerOrNull"
+        },
+        "suggestionWork": {
+          "$ref": "#/$defs/positiveIntegerOrNull"
         }
       }
     },
@@ -228,6 +236,10 @@
     },
     "positiveInteger": {
       "type": "integer",
+      "minimum": 1
+    },
+    "positiveIntegerOrNull": {
+      "type": ["integer", "null"],
       "minimum": 1
     },
     "metric": {

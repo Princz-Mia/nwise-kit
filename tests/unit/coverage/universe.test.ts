@@ -1,20 +1,59 @@
 import { describe, expect, test } from 'vitest';
+import { CONFIGURATIONS_PER_CHUNK } from '../../../src/coverage/configurations.js';
 import { CoverageSet } from '../../../src/coverage/coverage.js';
 import { buildUniverse, cellOf, decodeCell } from '../../../src/coverage/universe.js';
 import { DEFAULT_LIMITS } from '../../../src/model/limits.js';
 import { validateModel } from '../../../src/model/validate-model.js';
-import { golden } from '../../fixtures/models.js';
+import { golden, switches } from '../../fixtures/models.js';
 
 const model = validateModel(golden);
 
 describe('buildUniverse', () => {
   test('keeps the six valid golden configurations in canonical order', () => {
-    const universe = buildUniverse(model, DEFAULT_LIMITS);
-    const configs = Array.from({ length: universe.validConfigurations }, (_, i) =>
-      Array.from(universe.configurations.subarray(i * 3, i * 3 + 3)).join(''),
-    );
+    const universe = buildUniverse(model, DEFAULT_LIMITS, { keepConfigurations: true });
+    const store = universe.configurations;
+    if (store === null) {
+      throw new Error('missing configurations');
+    }
+    const x = new Int32Array(3);
+    const configs = Array.from({ length: universe.validConfigurations }, (_, i) => {
+      store.read(i, x);
+      return x.join('');
+    });
     expect(configs).toEqual(['000', '001', '010', '011', '110', '111']);
+    expect(store.length).toBe(6);
     expect(universe.rawConfigurations).toBe(8);
+  });
+
+  test('keeps no configurations unless asked, with the same counts either way', () => {
+    const universe = buildUniverse(model, DEFAULT_LIMITS);
+    const kept = buildUniverse(model, DEFAULT_LIMITS, { keepConfigurations: true });
+    expect(universe.configurations).toBeNull();
+    expect(universe.validConfigurations).toBe(6);
+    expect({ ...universe, configurations: null }).toEqual({ ...kept, configurations: null });
+  });
+
+  test('keeps every configuration of a model with one more than a chunk holds', () => {
+    const universe = buildUniverse(validateModel(switches), DEFAULT_LIMITS, {
+      keepConfigurations: true,
+    });
+    const store = universe.configurations;
+    if (store === null) {
+      throw new Error('missing configurations');
+    }
+    expect(universe.rawConfigurations).toBe(2 * CONFIGURATIONS_PER_CHUNK);
+    expect(universe.validConfigurations).toBe(CONFIGURATIONS_PER_CHUNK + 1);
+    expect(store.length).toBe(CONFIGURATIONS_PER_CHUNK + 1);
+    const x = new Int32Array(17);
+    // With the last switch off, entry i is the sixteen binary digits of i.
+    for (let i = 0; i < CONFIGURATIONS_PER_CHUNK; i++) {
+      store.read(i, x);
+      if (x.join('') !== `${i.toString(2).padStart(16, '0')}0`) {
+        throw new Error(`entry ${String(i)} is ${x.join('')}`);
+      }
+    }
+    store.read(CONFIGURATIONS_PER_CHUNK, x);
+    expect(x.join('')).toBe('1'.repeat(17));
   });
 
   test('derives 3 + 4 + 4 valid pairs', () => {

@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { failPageData } from '../../support/json.js';
 import { exampleDir, runCli } from './helpers.js';
 
 let dir: string;
@@ -19,7 +20,27 @@ beforeEach(() => {
   ).toBe(0);
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('nwise-kit report', () => {
+  test('writes no page when it would be longer than a text can be', () => {
+    const before = readdirSync(dir).sort();
+    failPageData();
+    const result = runCli('report', '--input', report, '--html', html);
+    expect(result).toEqual({
+      code: 3,
+      stdout: '',
+      stderr:
+        'nwise-kit: ANALYSIS_INCOMPLETE: The HTML page is too large to write as one file\n' +
+        '  error OUTPUT_TOO_LARGE: The HTML page is too large to write as one file\n' +
+        '    hint: No limit changes this (the ceiling is about 512 MB of text). Use a report with fewer cases, or shorter case ids, names and values.\n',
+    });
+    expect(existsSync(html)).toBe(false);
+    expect(readdirSync(dir).sort()).toEqual(before);
+  });
+
   test('writes an offline HTML page', () => {
     const result = runCli('report', '--input', report, '--html', html);
     expect(result).toEqual({ code: 0, stdout: `HTML report written to ${html}\n`, stderr: '' });

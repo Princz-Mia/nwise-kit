@@ -1,15 +1,19 @@
 import { parseThreshold } from '../coverage/threshold.js';
-import { neutralize, renderDiagnostic, renderSuggestions } from '../reports/terminal.js';
+import type { Limits } from '../model/limits.js';
+import { neutralize, renderDiagnostic, renderSuggestions, unitOf } from '../reports/terminal.js';
 import { createSuggestionsFile, formatSuggestions } from '../suggestions/file.js';
 import type { Basis } from '../suggestions/greedy.js';
 import { suggestForInputs } from '../suggestions/greedy.js';
-import { readReport } from '../reports/read-report.js';
+import { readReportWith } from '../reports/read-report.js';
+import type { RunOptions } from '../run.js';
 import { invalidArguments, parseOptions, parsePositiveInteger, requireOption } from './args.js';
 import { EXIT } from './exit.js';
 import { checkOutputPath, inFile, readJsonFile, samePath, writeOutputFile } from './files.js';
 import { loadInputs } from './inputs.js';
 import type { CliIo } from './io.js';
+import { parseLimits } from './limits.js';
 import { writeCombinedMatrix } from './matrix.js';
+import { withProgress } from './progress.js';
 
 export const SUGGEST_HELP = `Usage: nwise-kit suggest --model <file> --out <file> [--cases <file>] [options]
 
@@ -30,6 +34,8 @@ Options:
                           or passed. observed and passed need --run.
   --run <file>            Runtime report from a test run of this matrix
   --require-target        Exit 1 if the target is not reached
+  --limit <name>=<value>  Set a resource limit; "nwise-kit --help" lists them
+  --no-progress           Do not show progress on standard error
   --force                 Replace an existing --out file (never an input file)
   --help                  Show this help
 `;
@@ -45,6 +51,8 @@ export function suggestCommand(argv: readonly string[], io: CliIo): number {
     basis: 'string',
     run: 'string',
     'require-target': 'boolean',
+    limit: 'list',
+    'no-progress': 'boolean',
     force: 'boolean',
     help: 'boolean',
   });
@@ -62,6 +70,7 @@ export function suggestCommand(argv: readonly string[], io: CliIo): number {
   if (casesPath === undefined && options.run !== undefined) {
     throw invalidArguments('--run needs --cases: a test run belongs to an existing matrix');
   }
+  const limits = parseLimits(options.limit);
   const force = options.force === true;
   const inputPaths = [modelPath, casesPath, options.run].filter((path) => path !== undefined);
   checkOutputPath(out, inputPaths, force);
@@ -74,13 +83,21 @@ export function suggestCommand(argv: readonly string[], io: CliIo): number {
   }
 
   // Without --cases the search starts from an empty matrix and builds a suite from scratch.
-  const inputs = loadInputs(modelPath, casesPath);
-  const evidence = options.run === undefined ? undefined : runEvidence(options.run);
-  const result = suggestForInputs(inputs, {
-    targetCoverage: target,
-    maxNewCases,
-    basis,
-    ...(evidence === undefined ? {} : { evidence }),
+  const inputs = loadInputs(modelPath, casesPath, limits);
+  const shown = { enabled: options['no-progress'] !== true, unit: unitOf(inputs.model.strength) };
+  const result = withProgress(io, shown, (run) => {
+    const evidence = options.run === undefined ? undefined : runEvidence(options.run, limits, run);
+    const search = {
+      targetCoverage: target,
+      maxNewCases,
+      basis,
+      ...(evidence === undefined ? {} : { evidence }),
+    };
+    // A model the search cannot handle is the model's doing; a run that does not fit is not.
+    return inFile(modelPath, () => suggestForInputs(inputs, search, run), [
+      'INVALID_EVIDENCE',
+      'RUNTIME_INCOMPLETE',
+    ]);
   });
 
   io.stdout(renderSuggestions(result));
@@ -117,10 +134,10 @@ function checkBasis(basis: string, run: string | undefined): Basis {
   return basis;
 }
 
-/** The evidence of a runtime report, after checking every count in it. */
-function runEvidence(path: string): unknown {
+/** The evidence of a runtime report, after checking every count in it under the limits of the command. */
+function runEvidence(path: string, limits: Partial<Limits>, run: RunOptions): unknown {
   const stored = readJsonFile(path);
-  const report = inFile(path, () => readReport(stored));
+  const report = inFile(path, () => readReportWith(stored, { limits }, run));
   if (report.kind !== 'runtime') {
     throw invalidArguments(
       `${neutralize(path)} is a static report`,

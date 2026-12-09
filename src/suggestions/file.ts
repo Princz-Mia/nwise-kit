@@ -1,8 +1,10 @@
 import { parseThreshold } from '../coverage/threshold.js';
 import { NwiseKitError } from '../errors.js';
+import { toJsonText } from '../memory.js';
 import { checkObject, Issues, isRecord } from '../model/shape.js';
 import type { CaseInput, MatrixInput } from '../model/cases.js';
 import type { Recommendation, SuggestionResult } from './greedy.js';
+import { ALGORITHM } from './greedy.js';
 
 export const SUGGESTIONS_SCHEMA_VERSION = 1;
 
@@ -25,9 +27,12 @@ export function createSuggestionsFile(
   };
 }
 
-/** Serialises a suggestions file as indented JSON with a trailing newline. */
+/**
+ * Serialises a suggestions file as indented JSON with a trailing newline.
+ * A file too long for one text is an error, not a file cut short.
+ */
 export function formatSuggestions(file: SuggestionsFile): string {
-  return `${JSON.stringify(file, null, 2)}\n`;
+  return toJsonText(file, 'The suggestions file', 'Lower the strength or shorten names.');
 }
 
 const FILE_KEYS = [
@@ -96,7 +101,12 @@ function isRecommendation(value: unknown): boolean {
 }
 
 const BASES: readonly unknown[] = ['declared', 'observed', 'passed'];
-const STOP_REASONS: readonly unknown[] = ['target-reached', 'case-budget', 'work-budget'];
+const STOP_REASONS: readonly unknown[] = [
+  'target-reached',
+  'case-budget',
+  'work-budget',
+  'time-limit',
+];
 
 function isTarget(value: unknown): boolean {
   if (typeof value !== 'string') {
@@ -112,8 +122,9 @@ function isTarget(value: unknown): boolean {
 
 /**
  * Reads a suggestions file for display. Every field that is shown is
- * checked, and the file must belong to the expected matrix.
- * Recommendations are projections, so nothing is recomputed.
+ * checked, and the file must belong to the expected matrix and come from
+ * this version of the search. Recommendations are projections, so nothing
+ * is recomputed.
  */
 export function readSuggestionsFile(input: unknown, matrixHash: string): SuggestionsFile {
   const issues = new Issues();
@@ -135,11 +146,21 @@ export function readSuggestionsFile(input: unknown, matrixHash: string): Suggest
     const invalid = (path: string, message: string): void => {
       issues.error('INVALID_TYPE', path, message);
     };
+    // Work figures and budget stops mean something else under another search.
+    if (input['algorithm'] !== ALGORITHM) {
+      invalid(
+        '/algorithm',
+        'The suggestions were made by a different version of the search; regenerate them',
+      );
+    }
     if (!BASES.includes(input['basis'])) {
       invalid('/basis', 'basis must be declared, observed or passed');
     }
     if (!STOP_REASONS.includes(input['stopReason'])) {
-      invalid('/stopReason', 'stopReason must be target-reached, case-budget or work-budget');
+      invalid(
+        '/stopReason',
+        'stopReason must be target-reached, case-budget, work-budget or time-limit',
+      );
     }
     if (!isTarget(input['target'])) {
       invalid('/target', 'target must be a percentage such as "100" or "99.5"');

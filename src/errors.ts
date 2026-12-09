@@ -10,6 +10,14 @@ export interface Diagnostic {
   readonly caseIds?: readonly string[];
   /** What the user can do about it. */
   readonly hint?: string;
+  /**
+   * The limit that stopped the work, by its name in `Limits`, and a value
+   * that is enough, when one is known: the exact need where it was counted
+   * before the work, or else a bound that the need cannot pass. When
+   * several diagnostics of one error name the same limit, the largest of
+   * their values is enough for all.
+   */
+  readonly limit?: { readonly name: string; readonly needed?: number };
 }
 
 export type ErrorCode =

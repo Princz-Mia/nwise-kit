@@ -10,6 +10,8 @@ import { matrixHash, modelHash } from '../model/canonical.js';
 import type { Limits } from '../model/limits.js';
 import type { Strength } from '../model/types.js';
 import { compareCodeUnits } from '../model/types.js';
+import type { RunOptions } from '../run.js';
+import { Clock } from '../run.js';
 import { contribution } from './lifecycle.js';
 import type { RunEvidence, RunFilters } from './types.js';
 import { validateEvidence } from './validate.js';
@@ -76,15 +78,20 @@ export function analyzeRun(options: AnalyzeRunOptions): RuntimeAnalysis {
   );
 }
 
-/** Computes runtime coverage for inputs that are already validated. */
+/**
+ * Computes runtime coverage for inputs that are already validated. The
+ * time limit covers enumerating the model and all three measurements.
+ */
 export function analyzeRunInputs(
   { model, cases, limits }: Inputs,
   evidenceInput: unknown,
+  run: RunOptions = {},
 ): RuntimeAnalysis {
   const started = performance.now();
   const hashes = { modelHash: modelHash(model), matrixHash: matrixHash(model, cases) };
   const evidence = validateEvidence(evidenceInput, { ...hashes, cases });
-  const universe = buildUniverse(model, limits);
+  const clock = new Clock(limits.analysisTimeMs, run);
+  const universe = buildUniverse(model, limits, { clock });
 
   const byId = new Map(cases.map((c) => [c.id, c]));
   const diagnostics: Diagnostic[] = [...universe.diagnostics, ...redundantConfigurations(cases)];
@@ -132,9 +139,13 @@ export function analyzeRunInputs(
   const declared = measure(
     universe,
     cases.map((c) => c.indices),
+    clock,
   );
-  const observed = runtimeComplete ? measure(universe, observedCases) : null;
-  const passed = runtimeComplete ? measure(universe, passedCases) : null;
+  // The result keeps all three lists of missing interactions, so each
+  // measurement is told of the ones before it and they must fit together.
+  const observed = runtimeComplete ? measure(universe, observedCases, clock, [declared]) : null;
+  const passed =
+    observed === null ? null : measure(universe, passedCases, clock, [declared, observed]);
 
   return {
     kind: 'runtime',
