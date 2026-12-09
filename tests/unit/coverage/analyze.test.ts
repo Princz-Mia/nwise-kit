@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { analyzeInputs, analyzeMatrix } from '../../../src/coverage/analyze.js';
 import { prepareInputs } from '../../../src/coverage/inputs.js';
 import { NwiseKitError } from '../../../src/errors.js';
+import { suggestCases } from '../../../src/suggestions/greedy.js';
 import { golden, goldenRows } from '../../fixtures/models.js';
 
 function rejection(run: () => unknown): NwiseKitError {
@@ -279,12 +280,18 @@ describe('analyzeMatrix limits', () => {
     expect(overRaw.code).toBe('LIMIT_EXCEEDED');
   });
 
-  test('stops with an incomplete analysis when valid configurations exceed the limit', () => {
-    const error = rejection(() =>
-      analyzeMatrix({ model: golden, cases: [], limits: { maxValidConfigurations: 5 } }),
+  test('holds only a search, which keeps the valid configurations, to the limit on them', () => {
+    const limits = { maxValidConfigurations: 5 };
+    expect(analyzeMatrix({ model: golden, cases: [], limits }).universe.validConfigurations).toBe(
+      6,
     );
+    const error = rejection(() => suggestCases({ model: golden, cases: [], limits }));
     expect(error.code).toBe('ANALYSIS_INCOMPLETE');
+    expect(error.message).toBe('The model has more than 5 valid configurations');
     expect(error.diagnostics[0]?.code).toBe('VALID_CONFIGURATIONS_EXCEEDED');
+    expect(
+      suggestCases({ model: golden, cases: [], limits: { maxValidConfigurations: 6 } }).projected,
+    ).toMatchObject({ covered: 11, total: 11 });
   });
 
   test('stops with an incomplete analysis when interactions exceed the limit', () => {

@@ -232,7 +232,16 @@ and the JSON report stay complete.
 | 0         | Success; any requested gate passed                                                            |
 | 1         | A coverage gate, a target required with `--require-target` or a `generate` target was not met |
 | 2         | Invalid arguments, model, matrix or report, an unavailable metric, unsatisfiable model        |
-| 3         | Incomplete analysis, a resource limit, an I/O failure or an internal error                    |
+| 3         | Incomplete analysis, a model over a resource limit, an I/O failure or an internal error       |
+
+A model with more parameters than `maxParameters`, or with constraints
+nested too deep or with too many expressions, is well formed but over a
+limit. That is exit code 3 and not 2, with the error `LIMIT_EXCEEDED`,
+which gives the value each of those limits needs. The rest of the model is
+checked all the same, so one that is also malformed is exit code 2 with
+every problem listed. `maxValidConfigurations` applies to `suggest` and
+`generate` only, which keep the valid configurations in memory; `analyze`,
+`check` and `report` do not keep them and are not held to it.
 
 Running out of memory is exit code 3 as well: the error names what did not
 fit and what to reduce. One case cannot be reported that way. When Node's

@@ -110,6 +110,16 @@ describe('runtime reports', () => {
     ]);
   });
 
+  test('place a model over its stored limits at the model, not at the evidence', () => {
+    const edited = stored(report);
+    edited.limits.maxRawConfigurations = 7;
+    const error = rejection(edited);
+    expect(error.code).toBe('LIMIT_EXCEEDED');
+    expect(error.diagnostics.map((d) => [d.code, d.path])).toEqual([
+      ['RAW_CONFIGURATIONS_EXCEEDED', '/model/parameters'],
+    ]);
+  });
+
   test('pass or fail a gate on observed and passed coverage', () => {
     expect(checkCoverage(report, 'observed', '54.545').passed).toBe(true);
     expect(checkCoverage(report, 'passed', '50').passed).toBe(false);

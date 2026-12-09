@@ -83,6 +83,7 @@ export interface UniverseOptions {
  * only if some valid configuration contains it, so feasibility is global.
  * The interaction limit applies to the model strength.
  *
+ * The limit on valid configurations applies only when they are kept.
  * Throws instead of returning a partial universe when a limit is hit or
  * the tables would not fit in memory.
  */
@@ -156,8 +157,10 @@ export function buildUniverse(
   const x = new Int32Array(n);
   let work = 0;
   const total = Number(raw);
-  const store =
-    options.keepConfigurations === true ? new ConfigurationStore(sizes, total, tableBytes) : null;
+  const keep = options.keepConfigurations === true;
+  const store = keep ? new ConfigurationStore(sizes, total, tableBytes) : null;
+  // Only kept configurations take memory, so only a search is held to their limit.
+  const validLimit = keep ? limits.maxValidConfigurations : Infinity;
 
   for (let k = 0; k < total; k++) {
     if (++work >= CLOCK_INTERVAL) {
@@ -167,10 +170,10 @@ export function buildUniverse(
       }
     }
     if (satisfiesAll(constraints, x)) {
-      if (++validCount > limits.maxValidConfigurations) {
+      if (++validCount > validLimit) {
         throw incomplete(
           'VALID_CONFIGURATIONS_EXCEEDED',
-          `The model has more than ${String(limits.maxValidConfigurations)} valid configurations`,
+          `The model has more than ${String(validLimit)} valid configurations`,
         );
       }
       // The loop index is the rank of `x` in the canonical enumeration.

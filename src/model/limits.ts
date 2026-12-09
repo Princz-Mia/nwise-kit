@@ -7,6 +7,7 @@ export interface Limits {
   readonly maxConstraintDepth: number;
   readonly maxConstraintNodes: number;
   readonly maxRawConfigurations: number;
+  /** Applies only to a search, which keeps the valid configurations in memory. */
   readonly maxValidConfigurations: number;
   /** Parameter sets across the strengths from 1 to the model strength. */
   readonly maxParameterGroups: number;
@@ -55,7 +56,7 @@ export const LIMIT_HELP: Readonly<Record<keyof Limits, string>> = Object.freeze(
   maxConstraintDepth: `Nesting of one constraint (at most ${String(DEEPEST_CONSTRAINT)})`,
   maxConstraintNodes: 'Expressions in all constraints together',
   maxRawConfigurations: 'Value combinations before constraints; decides the time',
-  maxValidConfigurations: 'Value combinations the constraints allow; decides the memory',
+  maxValidConfigurations: 'Valid configurations a search may keep; decides its memory',
   maxParameterGroups: 'Parameter sets of sizes 1 to the strength',
   maxInteractionCells: 'Value combinations of those sets, valid or not',
   maxInteractions: 'Valid interactions at the model strength; decides the report size',
@@ -95,6 +96,18 @@ export function resolveLimits(overrides: Partial<Limits> = {}): Limits {
     throw new NwiseKitError('INVALID_LIMITS', 'Invalid resource limits', diagnostics);
   }
   return resolved as unknown as Limits;
+}
+
+/**
+ * The error for a model that is well formed but larger than the limits
+ * allow. Each diagnostic is one limit the model passes.
+ */
+export function limitsExceeded(diagnostics: readonly Diagnostic[]): NwiseKitError {
+  return new NwiseKitError(
+    'LIMIT_EXCEEDED',
+    'The model is larger than the limits allow',
+    diagnostics,
+  );
 }
 
 /** What is wrong with `value` as the limit `key`, or null when it is acceptable. */

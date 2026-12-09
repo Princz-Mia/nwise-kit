@@ -46,8 +46,8 @@ against 256 MiB.
 
 - Time grows with the number of valid configurations times the number of
   parameter groups, which is why `threeway-16x2` is the slowest analysis
-  here. The default limits (a million raw configurations, 100,000 valid
-  ones, 30 seconds) bound the worst case.
+  here. The default limits (a million raw configurations, 131,072
+  parameter groups, 30 seconds) bound the worst case.
 - Peak memory includes the Node.js runtime itself and garbage from all
   twelve runs in the process, so it overstates what a single analysis
   needs.
