@@ -155,6 +155,15 @@ describe('suggestCases on the reference model', () => {
     expect(none.projected).toEqual(none.baseline);
   });
 
+  test('searches to the target, and records no budget, when work has no limit', () => {
+    const unlimited = suggestCases({ ...base, limits: { suggestionWork: null } });
+    expect(configs(unlimited)).toEqual(['001', '010', '110']);
+    expect(unlimited.stopReason).toBe('target-reached');
+    // The budget is the null that was asked for, not the infinity the search counts against.
+    expect(unlimited.work).toEqual({ used: 23, budget: null });
+    expect(unlimited.limits.suggestionWork).toBeNull();
+  });
+
   test('refuses to search a universe that did not keep its configurations', () => {
     const universe = buildUniverse(validateModel(golden), DEFAULT_LIMITS);
     expect(() => supplement(universe, new CoverageSet(universe), 100_000, 1, 1000)).toThrow(

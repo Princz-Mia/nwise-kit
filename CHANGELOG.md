@@ -108,3 +108,14 @@ it is released.
   default, and `maxInteractionCells`, 67,108,864 by default. Reports and
   suggestions files record them with the other limits, and the schemas
   require them.
+- `analysisTimeMs` and `suggestionWork` accept `null`, which means no
+  limit. Reports and suggestions files then record `null`, and the `work`
+  of a suggestion result has `budget: null`. The defaults are unchanged.
+  No other limit may be `null`. `readReport` refuses a report recorded
+  with `null` unless its `maxLimits` has `null` for the same limit; no
+  number is high enough. The command line cannot pass one, so `check`,
+  `report` and `suggest --run` refuse such a report.
+- The `maxLimits` of `readReport` are checked like `limits`: an unknown
+  name or a value that is not a positive whole number is refused with
+  `INVALID_LIMITS` instead of being used as it is, and only
+  `analysisTimeMs` and `suggestionWork` may be `null`.

@@ -59,6 +59,28 @@ describe('createStaticReport', () => {
     expect(reportSchema(JSON.parse(formatReport(report)))).toBe(true);
   });
 
+  test('writes no time or work limit as null, which the schema accepts and nothing else', () => {
+    const unlimited = createStaticReport({
+      model: golden,
+      matrix,
+      limits: { analysisTimeMs: null, suggestionWork: null },
+      toolVersion: '1.2.3',
+    });
+    const text = formatReport(unlimited);
+    const written = JSON.parse(text) as { limits: Record<string, unknown> };
+    expect(written.limits).toMatchObject({ analysisTimeMs: null, suggestionWork: null });
+    expect(reportSchema(written)).toBe(true);
+    for (const limits of [
+      { ...written.limits, maxInteractions: null },
+      { ...written.limits, analysisTimeMs: 0 },
+      { ...written.limits, suggestionWork: 1.5 },
+      { ...written.limits, maxParameterGroups: undefined },
+      { ...written.limits, maxInteractionCells: undefined },
+    ]) {
+      expect(reportSchema(JSON.parse(JSON.stringify({ ...written, limits })))).toBe(false);
+    }
+  });
+
   test.each(
     readdirSync(new URL('../../../examples/', import.meta.url), { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
