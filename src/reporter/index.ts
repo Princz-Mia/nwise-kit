@@ -49,6 +49,21 @@ function readToolVersion(): string {
 }
 
 /**
+ * A failure as one line of the manifest, which is all that is kept of it
+ * after the run: the error and what its diagnostics add, such as the
+ * count and the limit for each limit a model passes.
+ */
+function failureText(error: unknown): string {
+  if (!(error instanceof NwiseKitError)) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  const details = error.diagnostics
+    .filter((d) => d.severity === 'error' && !d.message.startsWith(error.message))
+    .map((d) => d.message);
+  return details.length === 0 ? error.message : `${error.message}: ${details.join('. ')}`;
+}
+
+/**
  * Collects the checkpoints recorded by matrix tests and their final
  * outcomes, and writes one runtime report per matrix plus a manifest to
  * `<outputDir>/<runId>/`. Earlier runs live in their own directories and
@@ -243,10 +258,10 @@ export class NwiseKitReporter implements Reporter {
       } catch (error) {
         const details =
           error instanceof NwiseKitError ? error.diagnostics.map(renderDiagnostic).join('') : '';
-        errors.push(
-          `Matrix ${hash.slice(0, 12)}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        this.write(`nwise-kit: ${neutralize(errors.at(-1) ?? '')}\n${details}`);
+        const matrix = `Matrix ${hash.slice(0, 12)}`;
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`${matrix}: ${failureText(error)}`);
+        this.write(`nwise-kit: ${neutralize(`${matrix}: ${message}`)}\n${details}`);
         continue;
       }
       entries.push({

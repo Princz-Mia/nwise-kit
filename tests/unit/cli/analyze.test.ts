@@ -171,7 +171,12 @@ describe('nwise-kit analyze', () => {
     writeFileSync(cases, JSON.stringify({ schemaVersion: 1, modelId: 'big', cases: [] }));
     const result = runCli('analyze', '--model', model, '--cases', cases);
     expect(result.code).toBe(3);
-    expect(result.stderr).toContain('LIMIT_EXCEEDED');
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(
+      `nwise-kit: LIMIT_EXCEEDED: ${model}: The model is larger than the limits allow\n` +
+        '  error RAW_CONFIGURATIONS_EXCEEDED: /parameters: The model has 1048576 raw configurations; the limit is 1000000\n' +
+        '    hint: Raise maxRawConfigurations to at least 1048576, or remove parameters or values.\n',
+    );
   });
 
   test('exits 3, not 2, for a valid model with more parameters than the limit', () => {
