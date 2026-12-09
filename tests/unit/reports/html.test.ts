@@ -172,6 +172,12 @@ describe('renderHtml', () => {
     expect(page).toContain('passed<b>3 / 11 (27.27%)</b>');
     expect(page).toContain('Recommendations <small>(projected, observed basis)</small>');
     expect(page).toContain(`<td>rerun-existing (${one})</td>`);
+    // Why the search stopped is said in the words of the terminal summary.
+    expect(page).toContain('run. Target 100%. Stopped because the target was reached.</p>');
+    const short = suggestCases({ model: golden, cases: rows, maxNewCases: 1 });
+    expect(renderHtml(runtime, createSuggestionsFile(short, '1.2.3'))).toContain(
+      'run. Target 100%. Stopped because --max-new-cases was reached before the target.</p>',
+    );
     expect(embedded(page).cases.find((c) => c.id === one)?.run?.outcome).toBe('failed');
 
     const incomplete = createRuntimeReport({

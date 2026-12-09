@@ -47,7 +47,7 @@ describe('Clock', () => {
           severity: 'error',
           message:
             'The run did not finish within 50 ms (analysisTimeMs); no partial result is reported',
-          hint: 'Reduce the model, or raise analysisTimeMs; null means no time limit.',
+          hint: 'Reduce the model, or raise analysisTimeMs or switch it off.',
           limit: { name: 'analysisTimeMs' },
         },
       ],

@@ -255,17 +255,22 @@ function recompute(
 }
 
 /**
- * A stop at a limit, with a diagnostic for each limit the report was
- * produced under that is higher than the reader's. Those have no `limit`
- * field: what a report records of itself is not a value known to be
- * enough, and is not to be taken for one. An error that names no limit is
- * one that no limit resolves, and stays as it is.
+ * A stop at a limit, with a note for each limit the report was produced
+ * under that is higher than the reader's. A read that ran out of time is
+ * told of the time limit only, and one stopped by a size of the sizes
+ * only: the other kind did not stop it. The notes have no `limit` field:
+ * what a report records of itself is not a value known to be enough, and
+ * is not to be taken for one. An error that names no limit is one that no
+ * limit resolves, and stays as it is.
  */
 function withHigherLimits(error: NwiseKitError, stored: Limits, limits: Limits): NwiseKitError {
   if (!LIMIT_STOPS.includes(error.code) || !error.diagnostics.some((d) => d.limit !== undefined)) {
     return error;
   }
-  const higher = READ_LIMITS.flatMap((name) => higherLimit(name, stored[name], limits[name]));
+  const timed = error.diagnostics.some((d) => d.limit?.name === 'analysisTimeMs');
+  const higher = READ_LIMITS.filter((name) => (name === 'analysisTimeMs') === timed).flatMap(
+    (name) => higherLimit(name, stored[name], limits[name]),
+  );
   return new NwiseKitError(error.code, error.message, [...error.diagnostics, ...higher]);
 }
 
@@ -283,7 +288,7 @@ function higherLimit(
   return [
     {
       code: 'REPORT_LIMITS_HIGHER',
-      severity: 'error',
+      severity: 'warning',
       message: `The report was produced ${produced}; it is being read with ${String(reader)}`,
       path: `/limits/${name}`,
       hint: UNCHECKED,
