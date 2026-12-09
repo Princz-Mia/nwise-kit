@@ -157,6 +157,8 @@ export function buildUniverse(
   const store = keep ? new ConfigurationStore(sizes, total, tableBytes) : null;
   // Only kept configurations take memory, so only a search is held to their limit.
   const validLimit = keep ? limits.maxValidConfigurations : Infinity;
+  // No model has more valid interactions than its groups have value combinations.
+  const interactionsFit = demand.topCells <= limits.maxInteractions;
 
   for (let k = 0; k < total; k++) {
     if (++work >= CLOCK_INTERVAL) {
@@ -169,7 +171,9 @@ export function buildUniverse(
       if (++validCount > validLimit) {
         throw incomplete(
           'VALID_CONFIGURATIONS_EXCEEDED',
-          `The model has more than ${String(validLimit)} valid configurations`,
+          `The model has more than ${String(validLimit)} valid configurations (of ${String(total)} raw)`,
+          `Raise maxValidConfigurations; ${String(total)} is always enough. A search keeps each valid configuration at ${String(BYTES_PER_CONFIGURATION)} bytes.`,
+          { name: 'maxValidConfigurations', needed: total },
         );
       }
       // The loop index is the rank of `x` in the canonical enumeration.
@@ -186,10 +190,12 @@ export function buildUniverse(
             bits[cell] = 1;
             totals[g] = (totals[g] ?? 0) + 1;
             interactions[l] = (interactions[l] ?? 0) + 1;
-            if (l === top && (interactions[l] ?? 0) > limits.maxInteractions) {
+            if (!interactionsFit && l === top && (interactions[l] ?? 0) > limits.maxInteractions) {
               throw incomplete(
                 'INTERACTIONS_EXCEEDED',
                 `The model has more than ${String(limits.maxInteractions)} valid interactions`,
+                `Raise maxInteractions; ${String(demand.topCells)} is always enough. A report lists every missing interaction.`,
+                { name: 'maxInteractions', needed: demand.topCells },
               );
             }
           }
@@ -513,15 +519,24 @@ function timeExceeded(limitMs: number): NwiseKitError {
     'ANALYSIS_TIME_EXCEEDED',
     `Enumeration did not finish within ${String(limitMs)} ms`,
     'Reduce the model, or raise analysisTimeMs; null means no time limit.',
+    { name: 'analysisTimeMs' },
   );
 }
 
+/** The error of work that stopped part-way, with the limit that stopped it. */
 function incomplete(
   code: string,
   message: string,
-  hint = 'Reduce the model, or raise the corresponding limit if resources allow.',
+  hint: string,
+  limit?: Diagnostic['limit'],
 ): NwiseKitError {
   return new NwiseKitError('ANALYSIS_INCOMPLETE', message, [
-    { code, severity: 'error', message: `${message}; no partial result is reported`, hint },
+    {
+      code,
+      severity: 'error',
+      message: `${message}; no partial result is reported`,
+      hint,
+      ...(limit === undefined ? {} : { limit }),
+    },
   ]);
 }

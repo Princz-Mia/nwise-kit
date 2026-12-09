@@ -155,3 +155,8 @@ it is released.
 - The manifest of the Vitest reporter records, for a matrix that could not
   be analysed, what the diagnostics of the error say after its message,
   such as the count and the limit for each limit the model passes.
+- A limit reached while a model with constraints is enumerated
+  (`VALID_CONFIGURATIONS_EXCEEDED`, `INTERACTIONS_EXCEEDED`,
+  `ANALYSIS_TIME_EXCEEDED`) names the limit in the same `limit` field, and
+  for the first two the hint and `needed` give a value that is always
+  enough.

@@ -247,10 +247,11 @@ constraints that includes its valid interactions and, in a search, its
 valid configurations. A count too large to be exact is beyond any limit,
 and the error then lists only such counts. With constraints valid
 interactions and valid configurations are only known once the model
-is enumerated, so reaching their limit stops the run part-way.
-`maxValidConfigurations` applies to `suggest` and `generate` only, which
-keep the valid configurations in memory; `analyze`, `check` and `report`
-do not keep them and are not held to it.
+is enumerated, so reaching their limit stops the run part-way, and the
+error then gives a value that is always enough. `maxValidConfigurations`
+applies to `suggest` and `generate` only, which keep the valid
+configurations in memory; `analyze`, `check` and `report` do not keep them
+and are not held to it.
 
 Running out of memory is exit code 3 as well: the error names what did not
 fit and what to reduce. One case cannot be reported that way. When Node's
